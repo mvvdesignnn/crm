@@ -85,10 +85,16 @@ export function Analytics() {
         </div>
         {stats.results.length ? <ul>
           {stats.results.map(({ deal, stage, date }) => <li key={deal.id}>
-            <button className="analytics-deal" onClick={() => select({ kind: 'deal', id: deal.id })}>
-              <span><strong>{uiText(deal.title)}</strong><small>{uiText(clientLabel(data, deal.clientId))}</small></span>
-              <span><strong>{money(deal.amount)}</strong><small>{date ? displayDate(date) : 'Без даты результата'}</small></span>
-              <StageLabel stage={stage} />
+            <button className="analytics-deal analytics-result-row" onClick={() => select({ kind: 'deal', id: deal.id })}>
+              <span className="analytics-result-main">
+                <strong>{uiText(deal.title)}</strong>
+                <span className="analytics-result-client">
+                  <small>{uiText(clientLabel(data, deal.clientId))}</small>
+                  <StageLabel stage={stage} />
+                </span>
+                <small>{date ? displayDate(date) : 'Без даты результата'}</small>
+              </span>
+              <strong className="analytics-result-amount">{money(deal.amount)}</strong>
             </button>
           </li>)}
         </ul> : <Empty title="Пока нет результатов" text={uiText("Заверши сделку или выбери другой период")} />}

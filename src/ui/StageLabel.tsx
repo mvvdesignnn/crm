@@ -4,9 +4,10 @@ import { uiText } from '../shared/typography';
 
 export function StageLabel({ stage }: { stage?: Stage }) {
   if (!stage) return <span className="muted">{uiText("Не выбран")}</span>;
-  return <span className="stage-label" data-stage-color={stage.color ?? 'neutral'}>
+  const name = uiText(stage.name);
+  return <span className="stage-label" data-stage-color={stage.color ?? 'neutral'} title={stage.name}>
     <span className="stage-swatch" aria-hidden="true" />
-    <span>{uiText(stage.name)}</span>
+    <span className="stage-name">{name}</span>
   </span>;
 }
 

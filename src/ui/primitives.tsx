@@ -74,9 +74,11 @@ export function DealCard({ deal, stage, next, archived, onDragEnd }: {
       onDragEnd={onDragEnd}
       onClick={() => select({ kind: 'deal', id: deal.id })}
     >
-      <span className="card-client">{uiText(clientLabel(data, deal.clientId))}</span>
-      <strong>{uiText(deal.title)}</strong>
-      {stage.color && <StageLabel stage={stage} />}
+      <span className="deal-card-summary">
+        <span className="card-client">{uiText(clientLabel(data, deal.clientId))}</span>
+        <strong>{uiText(deal.title)}</strong>
+        {stage.color && <StageLabel stage={stage} />}
+      </span>
       <span className="card-amount">{money(deal.amount)}</span>
       <span className="card-footer">
         {activeStage && !archived ? (

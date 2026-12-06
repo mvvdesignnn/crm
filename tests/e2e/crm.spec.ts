@@ -66,15 +66,40 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await expect(nav(page).getByRole('button', { name: 'Демо с примерами' })).toHaveCount(0);
+    await nav(page).getByRole('button', { name: 'Настройки' }).click();
     await page.getByRole('button', { name: 'Демо с примерами' }).click();
     await expect(page.getByText('Демонстрационные данные')).toBeVisible();
     await page.screenshot({ path: info.outputPath('desktop-light.png') });
     await expect(page.getByRole('region', { name: 'Сумма в работе' })).toHaveCSS('background-color', 'rgb(0, 13, 255)');
     await expect(page.locator('.check-box').first()).toHaveCSS('width', '18px');
+    await expect.poll(() => page.locator('.daily-grid > .panel').evaluateAll((panels) =>
+      panels[0].getBoundingClientRect().height - panels[1].getBoundingClientRect().height,
+    )).toBe(0);
     await nav(page).getByRole('button', { name: 'Сделки' }).click();
     await expect(page.locator('.deal-card').filter({ hasText: demoTitle })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Следующий шаг' })).toHaveCSS('font-size', '16px');
     await expect(page.getByRole('heading', { name: 'Обращение', exact: true })).toHaveCSS('font-size', '18px');
+    const board = page.locator('#deals-board');
+    const previousStage = page.getByRole('button', { name: 'Предыдущий этап', exact: true });
+    const nextStage = page.getByRole('button', { name: 'Следующий этап', exact: true });
+    await expect(previousStage).toHaveAttribute('aria-disabled', 'true');
+    await nextStage.focus();
+    await nextStage.press('Enter');
+    await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await previousStage.click();
+    await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBe(0);
+    await expect(board.locator('.stage-name').first()).toHaveCSS('white-space', 'nowrap');
+    await expect(page.getByRole('group', { name: 'Вид сделок' })).toHaveCSS('border-radius', '999px');
+    await page.screenshot({ path: info.outputPath('board-light.png') });
+    await choose(page, 'Фильтр этапов', 'Завершено');
+    await expect(nextStage).toHaveCount(0);
+    const closedCard = board.locator('.deal-card').filter({ hasText: 'Портфолио мастерской' });
+    await expect(closedCard.locator('.deal-card-summary .stage-label')).toHaveText('Завершено');
+    await page.getByRole('button', { name: 'Включить тёмную тему' }).click();
+    await closedCard.screenshot({ path: info.outputPath('closed-card-dark.png') });
+    await page.getByRole('button', { name: 'Включить светлую тему' }).click();
+    await choose(page, 'Фильтр этапов', 'Все этапы');
     await choose(page, 'Следующий шаг', 'Без задач');
     await expect(page.locator('.deal-card')).toHaveCount(1);
     await choose(page, 'Следующий шаг', 'Все задачи');
@@ -101,8 +126,18 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
       .toHaveAttribute('data-stage-color', 'green');
     await nav(page).getByRole('button', { name: 'Аналитика' }).click();
     await expect(page.getByText('50 %', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Портфолио мастерской/ })).toBeVisible();
+    const outcome = page.getByRole('button', { name: /Портфолио мастерской/ });
+    await expect(outcome).toBeVisible();
+    await expect(outcome.locator('.analytics-result-client .stage-label')).toHaveText('Завершено');
+    await expect(outcome.locator('.analytics-result-amount')).toHaveText(/69\s000\s₽/);
+    await expect.poll(() => page.locator('.analytics-grid > .panel').evaluateAll((panels) =>
+      panels[0].getBoundingClientRect().height - panels[1].getBoundingClientRect().height,
+    )).toBe(0);
     await page.screenshot({ path: info.outputPath('analytics-light.png') });
+    const funnelStage = page.locator('.analytics-stage-row').first();
+    await funnelStage.click();
+    await expect(funnelStage).toHaveAttribute('aria-pressed', 'true');
+    await expect(funnelStage.locator('..')).toHaveCSS('padding-bottom', '4px');
     await page.getByRole('button', { name: 'Выйти из демо' }).click();
     await expect(page.getByText('Открытых задач пока нет')).toBeVisible();
 

@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  ArrowUpRight, BarChart3, BriefcaseBusiness, CalendarCheck, Check, CircleAlert, FileText, FlaskConical,
+  ArrowUpRight, BarChart3, BriefcaseBusiness, CalendarCheck, Check, CircleAlert, CircleDot, FileText, FlaskConical,
   ListTodo, Moon, Search, Settings2, Sun, Users, X,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
@@ -27,6 +27,11 @@ const navigation = [
   { id: 'notes', label: 'Заметки', icon: FileText },
   { id: 'analytics', label: 'Аналитика', icon: BarChart3 },
   { id: 'settings', label: 'Настройки', icon: Settings2 },
+] as const;
+
+const navigationGroups = [
+  { title: 'Обзор', views: ['overview', 'analytics'] },
+  { title: 'Работа', views: ['deals', 'clients', 'tasks', 'notes'] },
 ] as const;
 
 function storedTheme() {
@@ -182,8 +187,21 @@ export default function App() {
     if (result.ok && result.value) void load();
     else if (!result.ok) setFeedback({ error: true, text: result.error });
   };
-  const pages = { overview: Overview, deals: Deals, clients: Clients, tasks: Tasks, notes: Notes, analytics: Analytics, settings: SettingsPage, search: SearchResults };
-  const Page = pages[view];
+  const pages = { overview: Overview, deals: Deals, clients: Clients, tasks: Tasks, notes: Notes, analytics: Analytics, search: SearchResults };
+  function navButton(item: (typeof navigation)[number]) {
+    return <Button key={item.id} kind="plain"
+      className={`nav-item ${activeSection === item.id ? 'active' : ''}`}
+      aria-label={item.label}
+      title={item.label}
+      aria-current={activeSection === item.id ? 'page' : undefined}
+      onClick={() => navigate(item.id)}
+    >
+      <item.icon size={18} />
+      <span>{item.label}</span>
+      {item.id === 'tasks' && overdue > 0 && <span className="nav-count" title="Просрочено">{overdue}</span>}
+    </Button>;
+  }
+  const Page = view === 'settings' ? null : pages[view];
 
   return (
     <ErrorBoundary>
@@ -195,28 +213,19 @@ export default function App() {
             CRM
           </div>
           <nav aria-label="Навигация CRM">
-            {navigation.map((item) => (
-              <Button key={item.id} kind="plain"
-                className={`nav-item ${item.id === 'settings' ? 'settings-link' : ''} ${activeSection === item.id ? 'active' : ''}`}
-                aria-label={item.label}
-                title={item.label}
-                aria-current={activeSection === item.id ? 'page' : undefined}
-                onClick={() => navigate(item.id)}
-              >
-                <item.icon size={18} />
-                <span>{item.label}</span>
-                {item.id === 'tasks' && overdue > 0 && <span className="nav-count" title="Просрочено">{overdue}</span>}
-              </Button>
+            {navigationGroups.map(({ title, views }) => (
+              <div className="nav-group" role="group" aria-label={title} key={title}>
+                <p aria-hidden="true">{title}</p>
+                {navigation.filter((item) => (views as readonly View[]).includes(item.id)).map(navButton)}
+              </div>
             ))}
+            <div className="sidebar-bottom">
+              {navigation.filter((item) => item.id === 'settings').map(navButton)}
+              <p className="local-status" title="На этом устройстве">
+                <CircleDot size={13} aria-hidden="true" /> <span>{uiText('На этом устройстве')}</span>
+              </p>
+            </div>
           </nav>
-          <div className="sidebar-bottom">
-            <Button kind="plain" className="nav-item demo-trigger" onClick={() => void switchWorkspace()}
-              aria-label={demo ? 'Завершить демо' : 'Демо с примерами'}
-              title={demo ? 'Завершить демо' : 'Демо с примерами'}
-              disabled={changingSpace || loading || !data} aria-pressed={demo}>
-              <FlaskConical size={18} /><span>{demo ? 'Завершить демо' : 'Демо с примерами'}</span>
-            </Button>
-          </div>
         </aside>
         <div className="workspace">
           <header className="topbar">
@@ -266,7 +275,9 @@ export default function App() {
                     </button>
                   </div>
                 )}
-                <div className="view-panel" key={view} hidden={!!selection}><Page /></div>
+                <div className="view-panel" key={view} hidden={!!selection}>
+                  {Page ? <Page /> : <SettingsPage openDemo={() => void switchWorkspace()} openingDemo={changingSpace} />}
+                </div>
                 {selection && <div className="view-panel" key={selection.id}><Detail /></div>}
                 {editor && <Editor key={JSON.stringify(editor)} target={editor} />}
               </HubContext.Provider>

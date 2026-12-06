@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   Database,
   Download,
+  FlaskConical,
   FolderLock,
   HardDrive,
   RotateCcw,
@@ -15,7 +16,7 @@ import { useHub } from './hub';
 import { PageTitle } from './primitives';
 import { displayDate } from '../shared/domain';
 import { uiText } from '../shared/typography';
-export function Settings() {
+export function Settings({ openDemo, openingDemo }: { openDemo: () => void; openingDemo: boolean }) {
   const { settings, execute, select, navigate, demo } = useHub();
   const [busy, setBusy] = useState(false);
   const [scaleBusy, setScaleBusy] = useState(false);
@@ -156,6 +157,9 @@ export function Settings() {
             <p className="muted">
               {uiText('Локальные данные, валюта — рубли')}
             </p>
+            {!demo && <button className="text-button" onClick={openDemo} disabled={openingDemo}>
+              <FlaskConical size={16} /> Демо с примерами
+            </button>}
           </section>
       </div>
     </>
