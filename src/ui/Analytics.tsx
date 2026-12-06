@@ -7,7 +7,7 @@ import { countLabel, uiText } from '../shared/typography';
 import { clientLabel, useHub } from './hub';
 import { Empty, PageTitle } from './primitives';
 import { StageLabel } from './StageLabel';
-import { OutcomeChart, outcomeRange } from './OutcomeChart';
+import { OutcomeChart, outcomeRange, type OutcomeMeasure } from './OutcomeChart';
 
 const periods = [7, 30, 90, 'all'] as const;
 
@@ -16,10 +16,13 @@ export function Analytics() {
   const [period, setPeriod] = useState<Period>(30);
   const [stageId, setStageId] = useState<string | null>(null);
   const [resultsView, setResultsView] = useState<'list' | 'chart'>('list');
+  const [measure, setMeasure] = useState<OutcomeMeasure>('count');
   const [bucketKey, setBucketKey] = useState<string | null>(null);
   const stats = crmAnalytics(data, period);
-  const buckets = resultsView === 'chart' ? outcomeBuckets(stats.results, period === 'all' ? undefined : stats) : [];
-  const selectedBucket = buckets.find(({ start, results }) => start === bucketKey && results.length);
+  const buckets = resultsView === 'chart' && stats.results.length
+    ? outcomeBuckets(stats.results, period === 'all' ? undefined : stats) : [];
+  const selectedBucket = buckets.find(({ start }) => start === bucketKey);
+  const selectedResults = selectedBucket?.results.filter(({ stage }) => measure === 'count' || stage.kind === 'won') ?? [];
   const activeStage = stats.funnel.find((row) => row.stage.id === stageId);
   const maxCount = Math.max(1, ...stats.funnel.map((row) => row.count));
   return <>
@@ -98,15 +101,13 @@ export function Analytics() {
             </button>
           </Segments>
         </div>
+        {resultsView === 'chart' && <OutcomeChart buckets={buckets} measure={measure} onMeasureChange={setMeasure}
+          selected={selectedResults.length ? bucketKey : null} onSelect={(key) => setBucketKey(bucketKey === key ? null : key)} />}
         {stats.results.length === 0 ? <Empty title="Пока нет результатов" text={uiText('Заверши сделку или выбери другой период')} />
-          : resultsView === 'list' ? <ResultList results={stats.results} /> : <>
-            <OutcomeChart buckets={buckets} selected={selectedBucket?.start ?? null}
-              onSelect={(key) => setBucketKey(selectedBucket?.start === key ? null : key)} />
-            {selectedBucket && <div className="outcome-selection">
-              <h3>{outcomeRange(selectedBucket.start, selectedBucket.end)}</h3>
-              <ResultList results={selectedBucket.results} />
-            </div>}
-          </>}
+          : resultsView === 'list' ? <ResultList results={stats.results} /> : selectedBucket && selectedResults.length > 0 && <div className="outcome-selection">
+            <h3>{outcomeRange(selectedBucket.start, selectedBucket.end)}</h3>
+            <ResultList results={selectedResults} />
+          </div>}
       </section>
     </div>
   </>;

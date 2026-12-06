@@ -1,8 +1,14 @@
 import { localDate, nextTasks } from './domain';
-import type { Deal, Snapshot } from './types';
+import type { Deal, Snapshot, Stage } from './types';
 
 export type Period = 7 | 30 | 90 | 'all';
+export type DealOutcome = { deal: Deal; stage: Stage; date: string | null };
 const sum = (deals: Deal[]) => deals.reduce((total, deal) => total + (deal.amount ?? 0), 0);
+
+export function outcomeMetrics(results: DealOutcome[]) {
+  const completed = results.filter(({ stage }) => stage.kind === 'won').map(({ deal }) => deal);
+  return { won: completed.length, lost: results.length - completed.length, wonAmount: sum(completed) };
+}
 
 export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {
   const stages = new Map(data.stages.map((stage) => [stage.id, stage]));
@@ -26,17 +32,14 @@ export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {
     if (period !== 'all' && (!date || date < startKey || date > nowKey)) return [];
     return [{ deal, stage, date }];
   }).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.deal.updatedAt.localeCompare(a.deal.updatedAt));
-  const won = results.filter(({ stage }) => stage.kind === 'won');
-  const lost = results.length - won.length;
+  const metrics = outcomeMetrics(results);
   return {
-    funnel, results, won: won.length, lost, undated,
-    wonAmount: sum(won.map(({ deal }) => deal)),
-    winRate: results.length ? Math.round(100 * won.length / results.length) : null,
+    funnel, results, ...metrics, undated,
+    winRate: results.length ? Math.round(100 * metrics.won / results.length) : null,
     startKey, nowKey,
   };
 }
 
-export type DealOutcome = ReturnType<typeof crmAnalytics>['results'][number];
 const millisecondsPerDay = 86_400_000;
 const dateKey = (day: number) => new Date(day * millisecondsPerDay).toISOString().slice(0, 10);
 const dayNumber = (date: string) => Date.parse(date) / millisecondsPerDay;

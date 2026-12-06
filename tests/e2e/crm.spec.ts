@@ -90,8 +90,11 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     const nextStage = page.getByRole('button', { name: 'Следующий этап', exact: true });
     await expect(previousStage).toHaveAttribute('aria-disabled', 'true');
     const boardRect = (await board.boundingBox())!;
+    const toolbarRect = (await page.locator('.toolbar.wrap').boundingBox())!;
     const leftArrow = (await previousStage.boundingBox())!;
     const rightArrow = (await nextStage.boundingBox())!;
+    expect(boardRect.x).toBe(toolbarRect.x);
+    expect(boardRect.width).toBe(toolbarRect.width);
     expect(leftArrow.x + leftArrow.width).toBeLessThan(boardRect.x);
     expect(rightArrow.x).toBeGreaterThan(boardRect.x + boardRect.width);
     await nextStage.focus();
@@ -165,9 +168,16 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await column.click();
     await expect(column).toHaveAttribute('aria-pressed', 'true');
     await expect(outcome).toBeVisible();
-    await page.screenshot({ path: info.outputPath('outcome-chart.png') });
+    await chart.getByRole('button', { name: 'Сумма', exact: true }).click();
+    await expect(column).toHaveAttribute('aria-label', /Выручка по\s+завершённым сделкам: 69\s000\s₽/);
+    await expect(column).toHaveAttribute('aria-pressed', 'true');
+    await expect(chart.locator('.outcome-column-bar [data-stage-color="red"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Сайт иллюстратора/ })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('outcome-revenue.png') });
+    await chart.getByRole('button', { name: 'Количество', exact: true }).click();
+    await expect(column).toHaveAttribute('aria-label', /Завершено: 1. Отказы: 1/);
     await page.getByRole('button', { name: '7 дней', exact: true }).click();
-    await expect(chart.locator('[aria-pressed="true"]')).toHaveCount(0);
+    await expect(chart.locator('.outcome-column[aria-pressed="true"]')).toHaveCount(0);
     await expect(outcome).toHaveCount(0);
     await page.getByRole('button', { name: 'Список', exact: true }).click();
     const funnelStage = page.locator('.analytics-stage-row').first();
@@ -176,6 +186,10 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await expect(funnelStage.locator('..')).toHaveCSS('padding-bottom', '4px');
     await page.getByRole('button', { name: 'Выйти из демо' }).click();
     await expect(page.getByText('Открытых задач пока нет')).toBeVisible();
+    await nav(page).getByRole('button', { name: 'Аналитика' }).click();
+    await page.getByRole('button', { name: 'Диаграмма', exact: true }).click();
+    await expect(chart.getByRole('button', { name: 'Сумма', exact: true })).toBeVisible();
+    await expect(page.getByText('Пока нет результатов')).toBeVisible();
 
     await context.setOffline(true);
     await page.reload();

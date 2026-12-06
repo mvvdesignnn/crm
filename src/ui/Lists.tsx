@@ -151,18 +151,15 @@ export function Deals() {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   useLayoutEffect(() => {
     const viewport = board.current;
-    const frame = viewport?.parentElement;
-    if (!viewport || !frame) return;
+    if (!viewport) return;
     const update = () => {
       const { scrollLeft, scrollWidth, clientWidth } = viewport;
-      const needsNavigation = scrollWidth > frame.clientWidth + 2;
-      const previous = needsNavigation && scrollLeft > 2;
-      const next = needsNavigation && scrollLeft + clientWidth < scrollWidth - 2;
+      const previous = scrollLeft > 2;
+      const next = scrollLeft + clientWidth < scrollWidth - 2;
       setBoardEdges((edges) => edges.previous === previous && edges.next === next ? edges : { previous, next });
     };
 
     const observer = new ResizeObserver(update);
-    observer.observe(frame);
     observer.observe(viewport);
     for (const column of viewport.children) observer.observe(column);
     viewport.addEventListener('scroll', update, { passive: true });
