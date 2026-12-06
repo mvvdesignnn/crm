@@ -1,0 +1,129 @@
+import { _electron as electron, chromium, expect, test, type Page } from '@playwright/test';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const browserUrl = 'http://127.0.0.1:4191/';
+const demoTitle = /Редизайн сайта студии/;
+const firstClient = 'Клиент для проверки';
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Навигация CRM' });
+
+async function addClient(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Добавить клиента', exact: true }).click();
+  const editor = page.getByRole('dialog');
+  await expect(editor).toBeVisible();
+  await editor.getByLabel('Имя или название').fill(name);
+  await editor.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(editor).toBeHidden();
+}
+
+test('Windows uses its own profile, persists clients and applies the selected theme', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'crm-test-'));
+  const executablePath = process.env.CRM_TEST_EXE ?? (require('electron') as string);
+  for (const run of [0, 1]) {
+    const app = await electron.launch({
+      executablePath,
+      args: process.env.CRM_TEST_EXE ? [] : ['.'],
+      env: { ...process.env, HOD_CRM_E2E: '1', HOD_CRM_DATA_DIR: directory },
+    });
+    try {
+      const page = await app.firstWindow();
+      await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible();
+      if (run === 0) {
+        await page.getByRole('button', { name: 'Включить тёмную тему' }).click();
+        await addClient(page, firstClient);
+        await nav(page).getByRole('button', { name: 'Клиенты' }).click();
+        await expect(page.getByText(firstClient, { exact: true })).toBeVisible();
+      } else {
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        await nav(page).getByRole('button', { name: 'Сделки' }).click();
+        await expect(page.locator('.deal-card').filter({ hasText: firstClient })).toHaveCount(1);
+        const view = JSON.parse(readFileSync(join(directory, 'workspace.json'), 'utf8'));
+        expect(view.data.clients[0].name).toBe(firstClient);
+        expect(view.data.deals[0].clientId).toBe(view.data.clients[0].id);
+      }
+    } finally { await app.close(); }
+  }
+});
+
+test('browser supports offline writes, JSON restore, demo isolation and narrow screens', async ({}, info) => {
+  const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+  const browser = await chromium.launch({ executablePath: existsSync(edge) ? edge : undefined, args: ['--no-proxy-server'] });
+  try {
+    const context = await browser.newContext({ colorScheme: 'light', reducedMotion: 'reduce', acceptDownloads: true });
+    const page = await context.newPage();
+    await page.goto(browserUrl);
+    await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible();
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.getByRole('button', { name: 'Демо с примерами' }).click();
+    await expect(page.getByText('Демонстрационные данные')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('desktop-light.png') });
+    await nav(page).getByRole('button', { name: 'Сделки' }).click();
+    await expect(page.locator('.deal-card').filter({ hasText: demoTitle })).toBeVisible();
+    await page.getByLabel('Следующий шаг').selectOption('missing');
+    await expect(page.locator('.deal-card')).toHaveCount(1);
+    await page.getByLabel('Следующий шаг').selectOption('');
+    const demoDeal = page.locator('.deal-card').filter({ hasText: demoTitle });
+    await demoDeal.click();
+    await page.getByLabel('Этап сделки').selectOption({ label: 'В работе' });
+    await expect(page.getByText(/Обсуждение → В работе/)).toBeVisible();
+    await page.getByRole('button', { name: 'Назад к списку' }).click();
+    await page.getByRole('button', { name: 'Выйти из демо' }).click();
+    await expect(page.getByText('Открытых задач пока нет')).toBeVisible();
+
+    await context.setOffline(true);
+    await page.reload();
+    await addClient(page, firstClient);
+    await page.reload();
+    await nav(page).getByRole('button', { name: 'Клиенты' }).click();
+    await expect(page.getByText(firstClient, { exact: true })).toBeVisible();
+    await nav(page).getByRole('button', { name: 'Настройки' }).click();
+    const [backup] = await Promise.all([
+      page.waitForEvent('download'), page.getByRole('button', { name: 'Сохранить копию' }).click(),
+    ]);
+    const backupPath = info.outputPath('backup.json');
+    await backup.saveAs(backupPath);
+    expect(JSON.parse(readFileSync(backupPath, 'utf8')).data.clients[0].name).toBe(firstClient);
+    await nav(page).getByRole('button', { name: 'Клиенты' }).click();
+    await page.getByRole('button', { name: 'Новый клиент' }).click();
+    await page.getByLabel('Имя или название').fill('Лишняя запись');
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await expect(page.getByText('Лишняя запись', { exact: true })).toBeVisible();
+    await nav(page).getByRole('button', { name: 'Настройки' }).click();
+    const [picker] = await Promise.all([
+      page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Восстановить из файла' }).click(),
+    ]);
+    page.once('dialog', (dialog) => void dialog.accept());
+    await picker.setFiles(backupPath);
+    await expect(page.getByText('Данные восстановлены', { exact: true })).toBeVisible();
+    await nav(page).getByRole('button', { name: 'Клиенты' }).click();
+    await expect(page.getByText('Лишняя запись', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(firstClient, { exact: true })).toBeVisible();
+    await page.keyboard.press('Control+k');
+    await expect(page.getByRole('textbox', { name: 'Поиск по CRM' })).toBeFocused();
+    await page.getByRole('textbox', { name: 'Поиск по CRM' }).fill('Клиент для');
+    await expect(page.getByRole('button', { name: /Клиент для проверки/ })).toHaveCount(2);
+    await nav(page).getByRole('button', { name: 'Сегодня' }).click();
+
+    for (const width of [1440, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const theme of ['светлую', 'тёмную']) {
+        const toggle = page.getByRole('button', { name: `Включить ${theme} тему` });
+        if (await toggle.isVisible()) await toggle.click();
+        for (const route of ['Сегодня', 'Сделки', 'Клиенты', 'Задачи', 'Заметки', 'Настройки']) {
+          await nav(page).getByRole('button', { name: route }).click();
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        }
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 850 });
+    await nav(page).getByRole('button', { name: 'Сегодня' }).click();
+    await page.getByRole('button', { name: 'Добавить задачу' }).click();
+    await expect(page.getByLabel('Название задачи')).toBeFocused();
+    await page.screenshot({ path: info.outputPath('mobile-dialog.png') });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Добавить задачу' })).toBeFocused();
+  } finally { await browser.close(); }
+});

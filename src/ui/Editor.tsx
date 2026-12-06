@@ -1,0 +1,529 @@
+import { appApi } from '../platform';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { X, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { useHub, formRecord, type Editor as EditorType } from './hub';
+import { localDate, parseMoney } from '../shared/domain';
+import { uiText } from '../shared/typography';
+import type { Result } from '../shared/types';
+import { Field } from './fields';
+import { WorkFields, type WorkValues } from './WorkFields';
+import { Tag } from './Tag';
+export function Editor({ target }: { target: NonNullable<EditorType> }) {
+  const { data, edit, execute } = useHub();
+  const record = formRecord(data, target) as Record<string, unknown> | undefined;
+  const stage = data.stages.find((s) => s.id === target.id);
+  const primaryWork =
+    target.kind === 'client' ? data.deals.find((d) => d.id === record?.primaryDealId) : undefined;
+  const workRecord = target.kind === 'client' ? primaryWork : record;
+  const amountText = (value: unknown) =>
+    value === null || value === undefined ? '' : String(Number(value) / 100).replace('.', ',');
+  const initial = {
+    name: String(record?.name ?? stage?.name ?? ''),
+    type: String(record?.type ?? 'person'),
+    contact: String(record?.contact ?? ''),
+    phone: String(record?.phone ?? ''),
+    email: String(record?.email ?? ''),
+    tags: (record?.tags as string[] | undefined)?.join(', ') ?? '',
+    tagColors: JSON.stringify(record?.tagColors ?? {}),
+    niche: String(record?.niche ?? ''),
+    workDealId: String(record?.primaryDealId ?? (target.id ? 'none' : 'new')),
+    title: String(record?.title ?? ''),
+    amount: amountText(workRecord?.amount),
+    advance: amountText(workRecord?.advance),
+    startDate: String(workRecord?.startDate ?? ''),
+    finishedDate: String(workRecord?.finishedDate ?? ''),
+    clientId: String(
+      record?.clientId ??
+        target.clientId ??
+        (target.dealId ? data.deals.find((d) => d.id === target.dealId)?.clientId : '') ??
+        '',
+    ),
+    stageId: String(workRecord?.stageId ?? target.stageId ?? data.stages.find((s) => s.kind === 'active')?.id ?? ''),
+    dueDate: String(workRecord?.dueDate ?? ''),
+    description: String(record?.description ?? ''),
+    completed: record?.completed ? 'yes' : '',
+    dealId: String(record?.dealId ?? target.dealId ?? ''),
+    body: String(record?.body ?? ''),
+  };
+  const [baseline] = useState(() => JSON.stringify(initial));
+  const [values, setValues] = useState(initial);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dirty = JSON.stringify(values) !== baseline;
+  const close = () => {
+    if (!busy && (!dirty || window.confirm('Закрыть форму без сохранения изменений?'))) edit(null);
+  };
+  useEffect(() => {
+    const element = dialog.current!;
+    const origin = document.activeElement as HTMLElement | null;
+    element.showModal();
+    const firstField = element.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+      'input, textarea, select',
+    );
+    firstField?.focus();
+    if (firstField instanceof HTMLInputElement && firstField.type === 'text' && firstField.value) {
+      firstField.select();
+      firstField.scrollLeft = 0;
+    }
+    if (firstField instanceof HTMLTextAreaElement) {
+      firstField.setSelectionRange(0, 0);
+      firstField.scrollTop = 0;
+    }
+    return () => {
+      element.close();
+      origin?.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    if (!dirty) return;
+    const before = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', before);
+    return () => window.removeEventListener('beforeunload', before);
+  }, [dirty]);
+  useEffect(() => {
+    if (error) dialog.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
+  const field = (key: keyof typeof values) => ({
+    value: values[key],
+    onChange: (event: { target: { value: string } }) =>
+      setValues((v) => ({ ...v, [key]: event.target.value })),
+  });
+  const id = target.id;
+  const colorMap = Object.assign(Object.create(null), JSON.parse(values.tagColors)) as Record<string, string>;
+  const tags = [
+    ...new Set(
+      values.tags
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    ),
+  ];
+  const selectedWork = data.deals.find((d) => d.id === values.workDealId);
+  const archivedClient = target.kind === 'client' && !!record?.archived;
+  const workDisabled = archivedClient || !!selectedWork?.archived || values.workDealId === 'none';
+  const changeWork = (key: keyof WorkValues, value: string) =>
+    setValues((v) => ({
+      ...v,
+      [key]: value,
+      ...(key === 'stageId'
+        ? {
+            finishedDate:
+              data.stages.find((s) => s.id === value)?.kind === 'won' ? v.finishedDate || localDate() : '',
+          }
+        : {}),
+    }));
+  const chooseWork = (workDealId: string) => {
+    const deal = data.deals.find((d) => d.id === workDealId);
+    setValues((v) => ({
+      ...v,
+      workDealId,
+      stageId: deal?.stageId ?? data.stages.find((s) => s.kind === 'active')!.id,
+      startDate: deal?.startDate ?? '',
+      dueDate: deal?.dueDate ?? '',
+      finishedDate: deal?.finishedDate ?? '',
+      amount: amountText(deal?.amount),
+      advance: amountText(deal?.advance),
+    }));
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      let result: Result<string>;
+      if (target.kind === 'client')
+        result = await appApi.saveClient({
+          id,
+          name: values.name,
+          type: values.type as 'person' | 'company',
+          contact: values.contact,
+          phone: values.phone,
+          email: values.email,
+          niche: values.niche,
+          tagColors: Object.fromEntries(Object.entries(colorMap).filter(([tag]) => tags.includes(tag))),
+          work:
+            archivedClient || selectedWork?.archived
+              ? undefined
+              : values.workDealId === 'none'
+                ? null
+                : {
+                    dealId: values.workDealId === 'new' ? null : values.workDealId,
+                    stageId: values.stageId,
+                    startDate: values.startDate || null,
+                    dueDate: values.dueDate || null,
+                    finishedDate: values.finishedDate || null,
+                    budget: parseMoney(values.amount),
+                    advance: parseMoney(values.advance),
+                  },
+          tags: values.tags
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean),
+        });
+      else if (target.kind === 'deal')
+        result = await appApi.saveDeal({
+          id,
+          clientId: values.clientId,
+          title: values.title,
+          amount: parseMoney(values.amount),
+          stageId: values.stageId,
+          dueDate: values.dueDate || null,
+          startDate: values.startDate || null,
+          finishedDate: values.finishedDate || null,
+          advance: parseMoney(values.advance),
+        });
+      else if (target.kind === 'task')
+        result = await appApi.saveTask({
+          id,
+          title: values.title,
+          description: values.description,
+          dueDate: values.dueDate || null,
+          completed: values.completed === 'yes',
+          clientId: values.clientId || null,
+          dealId: values.dealId || null,
+        });
+      else if (target.kind === 'note')
+        result = await appApi.saveNote({
+          id,
+          body: values.body,
+          clientId: values.clientId || null,
+          dealId: values.dealId || null,
+        });
+      else result = await appApi.saveStage({ id, name: values.name });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      if (await execute(Promise.resolve(result), 'Изменения сохранены')) edit(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось сохранить изменения.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const labels = {
+    client: ['Новый клиент', 'Редактировать клиента'],
+    deal: ['Новая сделка', 'Редактировать сделку'],
+    task: ['Новая задача', 'Редактировать задачу'],
+    note: ['Новая заметка', 'Редактировать заметку'],
+    stage: ['Новый этап', 'Редактировать этап'],
+  };
+  const clients = data.clients.filter((c) => !c.archived || c.id === values.clientId);
+  const deals = data.deals.filter(
+    (d) => (!d.archived || d.id === values.dealId) && (!values.clientId || d.clientId === values.clientId),
+  );
+  const selectClient = (value: string) =>
+    setValues((v) => ({
+      ...v,
+      clientId: value,
+      dealId: data.deals.find((d) => d.id === v.dealId)?.clientId === value || !value ? v.dealId : '',
+    }));
+  return (
+    <dialog
+      ref={dialog}
+      className="editor-dialog"
+      aria-labelledby="editor-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <div className="dialog-heading">
+        <div>
+          <h2 id="editor-title">{labels[target.kind][id ? 1 : 0]}</h2>
+        </div>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Закрыть форму"
+          disabled={busy}
+          onClick={close}
+        >
+          <X size={20} />
+        </button>
+      </div>
+      <form onSubmit={submit}>
+        <div className="dialog-body">
+          <fieldset disabled={busy}>
+            {target.kind === 'client' && (
+              <>
+                <Field label="Имя или название">
+                  <input required maxLength={240} {...field('name')} />
+                </Field>
+                <Field label="Тип клиента">
+                  <select {...field('type')}>
+                    <option value="person">Частное лицо</option>
+                    <option value="company">Компания</option>
+                  </select>
+                </Field>
+                {values.type === 'company' && (
+                  <Field label="Контактное лицо">
+                    <input maxLength={240} {...field('contact')} />
+                  </Field>
+                )}
+                <div className="form-grid">
+                  <Field label="Телефон">
+                    <input type="tel" maxLength={100} {...field('phone')} />
+                  </Field>
+                  <Field label="Электронная почта">
+                    <input type="email" {...field('email')} />
+                  </Field>
+                </div>
+                <Field label="Теги через запятую">
+                  <input placeholder="Постоянный, дизайн, рекомендации" {...field('tags')} />
+                </Field>
+                {tags.length > 0 && (
+                  <div className="tag-color-editor">
+                    <h3>Цвета тегов</h3>
+                    {tags.map((tag) => (
+                      <div className="tag-color-row" key={tag}>
+                        <Tag name={tag} color={colorMap[tag]} />
+                        <div className="tag-color-controls">
+                          <label className="color-picker">
+                            <input
+                              type="color"
+                              aria-label={`Цвет тега «${tag}»`}
+                              value={colorMap[tag] ?? '#999999'}
+                              onChange={(event) =>
+                                setValues((v) => ({
+                                  ...v,
+                                  tagColors: JSON.stringify({
+                                    ...JSON.parse(v.tagColors),
+                                    [tag]: event.target.value,
+                                  }),
+                                }))
+                              }
+                            />
+                            <span>Цвет</span>
+                          </label>
+                          <button
+                            type="button"
+                            className="icon-button compact"
+                            aria-label={`Сбросить цвет тега «${tag}»`}
+                            disabled={!colorMap[tag]}
+                            onClick={() =>
+                              setValues((v) => {
+                                const colors = JSON.parse(v.tagColors);
+                                delete colors[tag];
+                                return { ...v, tagColors: JSON.stringify(colors) };
+                              })
+                            }
+                          >
+                            <RotateCcw size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="form-section-heading">
+                  <h3>Работа и оплата</h3>
+                  <p>{uiText('Одна основная сделка: статус, даты и суммы общие с доской сделок.')}</p>
+                </div>
+                <Field label="Ниша">
+                  <input
+                    maxLength={240}
+                    placeholder="Например, недвижимость или образование"
+                    {...field('niche')}
+                  />
+                </Field>
+                {target.id && (
+                  <Field label="Основная сделка">
+                    <select
+                      disabled={archivedClient}
+                      value={values.workDealId}
+                      onChange={(event) => chooseWork(event.target.value)}
+                    >
+                      <option value="none">Не выбрана</option>
+                      <option value="new">Создать новую рабочую карточку</option>
+                      {data.deals
+                        .filter(
+                          (d) => d.clientId === target.id && (!d.archived || d.id === record?.primaryDealId),
+                        )
+                        .map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.archived ? 'Архив · ' : ''}
+                            {d.title}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                )}
+                <p className="form-hint">
+                  {uiText(
+                    archivedClient || selectedWork?.archived
+                      ? 'Для изменения работы сначала восстановите клиента и основную сделку из архива.'
+                      : values.workDealId === 'none'
+                        ? 'Выбери существующую сделку или создайте рабочую карточку. Другие сделки не изменятся.'
+                        : values.workDealId === 'new'
+                          ? 'При сохранении появится одна карточка в выбранном этапе сделок.'
+                          : 'Изменения будут сохранены в выбранной сделке. Новая карточка не создаётся.',
+                  )}
+                </p>
+                <WorkFields
+                  values={values}
+                  stages={data.stages}
+                  change={changeWork}
+                  disabled={workDisabled}
+                />
+              </>
+            )}
+            {target.kind === 'deal' && (
+              <>
+                <Field label="Название сделки">
+                  <input required maxLength={240} {...field('title')} />
+                </Field>
+                <Field label="Клиент">
+                  <select
+                    required
+                    disabled={
+                      !!target.id && data.clients.some((client) => client.primaryDealId === target.id)
+                    }
+                    {...field('clientId')}
+                  >
+                    <option value="">Выбери клиента</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {!clients.length && (
+                  <div className="form-hint">
+                    Для сделки нужен клиент.{' '}
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => {
+                        if (
+                          !dirty ||
+                          confirm('Перейти к созданию клиента? Изменения сделки не будут сохранены.')
+                        )
+                          edit({ kind: 'client' });
+                      }}
+                    >
+                      <Plus size={13} />
+                      Создать клиента
+                    </button>
+                  </div>
+                )}
+                {target.id && data.clients.some((client) => client.primaryDealId === target.id) && (
+                  <p className="form-hint">
+                    Основная сделка клиента. Даты и оплата также доступны в карточке клиента.
+                  </p>
+                )}
+                <WorkFields values={values} stages={data.stages} change={changeWork} />
+              </>
+            )}
+            {target.kind === 'task' && (
+              <>
+                <Field label="Название задачи">
+                  <input required maxLength={240} {...field('title')} />
+                </Field>
+                <Field label="Описание">
+                  <textarea rows={4} maxLength={10000} {...field('description')} />
+                </Field>
+                <Field label="Срок">
+                  <input type="date" {...field('dueDate')} />
+                </Field>
+                <label className="inline-check">
+                  <input
+                    type="checkbox"
+                    checked={values.completed === 'yes'}
+                    onChange={(e) => setValues((v) => ({ ...v, completed: e.target.checked ? 'yes' : '' }))}
+                  />
+                  Задача выполнена
+                </label>
+              </>
+            )}
+            {target.kind === 'note' && (
+              <Field label="Текст заметки">
+                <textarea
+                  required
+                  rows={8}
+                  maxLength={50000}
+                  placeholder="Что важно сохранить?"
+                  {...field('body')}
+                />
+              </Field>
+            )}
+            {(target.kind === 'task' || target.kind === 'note') && (
+              <div className="form-grid">
+                <Field label="Клиент">
+                  <select value={values.clientId} onChange={(e) => selectClient(e.target.value)}>
+                    <option value="">Без клиента</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Сделка">
+                  <select
+                    value={values.dealId}
+                    onChange={(e) => {
+                      const dealId = e.target.value;
+                      setValues((v) => ({
+                        ...v,
+                        dealId,
+                        clientId: dealId
+                          ? (data.deals.find((d) => d.id === dealId)?.clientId ?? '')
+                          : v.clientId,
+                      }));
+                    }}
+                  >
+                    <option value="">Без сделки</option>
+                    {deals.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.title}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+            )}
+            {target.kind === 'note' && (
+              <p className="form-hint">Выбери клиента или сделку, чтобы сохранить контекст.</p>
+            )}
+            {target.kind === 'stage' && (
+              <Field label="Название этапа">
+                <input required maxLength={240} {...field('name')} />
+              </Field>
+            )}
+          </fieldset>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="dialog-actions">
+          <div className="dialog-minor">
+            {id && (target.kind === 'task' || target.kind === 'note') && (
+              <button type="button" className="text-button delete-record" disabled={busy} onClick={async () => {
+                if (!window.confirm(target.kind === 'task' ? 'Удалить задачу?' : 'Удалить заметку?')) return;
+                setBusy(true);
+                const action = target.kind === 'task' ? appApi.deleteTask(id) : appApi.deleteNote(id);
+                if (await execute(action, target.kind === 'task' ? 'Задача удалена' : 'Заметка удалена')) edit(null);
+                else setBusy(false);
+              }}><Trash2 size={16} /> Удалить</button>
+            )}
+          </div>
+          <button type="button" className="secondary" disabled={busy} onClick={close}>
+            Отмена
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? 'Сохранение…' : 'Сохранить'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

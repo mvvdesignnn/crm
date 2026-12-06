@@ -1,0 +1,78 @@
+{
+  "name": "hod-crm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Локальная CRM для клиентов, сделок и задач",
+  "author": "mvvdesignnn",
+  "license": "UNLICENSED",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "node node_modules/vitest/vitest.mjs run",
+    "test:e2e": "node node_modules/playwright/cli.js test",
+    "dist": "node scripts/release.mjs nsis",
+    "pack": "node scripts/release.mjs dir",
+    "dev:web": "node node_modules/vite/bin/vite.js",
+    "build:web": "node node_modules/vite/bin/vite.js build --mode pwa --outDir dist-web && node scripts/build-pwa.mjs",
+    "preview": "node node_modules/vite/bin/vite.js preview --outDir dist-web --host 127.0.0.1 --port 4177 --strictPort"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "electron": "45.2.1",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "prettier": "3.9.10",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "5.0.5",
+    "lucide-react": "1.66.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7",
+    "@base-ui/react": "1.9.0",
+    "@fontsource-variable/inter-tight": "5.3.0",
+    "typograf": "7.7.0"
+  },
+  "build": {
+    "appId": "local.mvvdesign.hodcrm",
+    "productName": "CRM",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "assets/icon.ico",
+      "package.json"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.ico",
+      "signExecutable": false,
+      "artifactName": "CRM-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "runAfterFinish": false,
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "ru_RU"
+      ],
+      "language": "1049"
+    }
+  }
+}

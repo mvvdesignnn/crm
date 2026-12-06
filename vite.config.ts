@@ -1,0 +1,8 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+export default defineConfig({
+  plugins: [react()],
+  base: './',
+  server: { host: '127.0.0.1', port: 5187, strictPort: true },
+  test: { include: ['tests/typography.test.ts', 'tests/workspace.test.ts'], environment: 'node' },
+} as Parameters<typeof defineConfig>[0]);

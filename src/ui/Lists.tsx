@@ -1,0 +1,459 @@
+import { appApi } from '../platform';
+import { useState } from 'react';
+import {
+  ArrowUpRight,
+  Columns3,
+  List,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Building2,
+  UserRound,
+} from 'lucide-react';
+import { useHub, includes, clientInitials, clientLabel, relatedClientId, visibleDeals } from './hub';
+import { displayDate, isVisibleTask, localDate, money, nextTasks, nextTaskStatus } from '../shared/domain';
+import { countLabel, uiText } from '../shared/typography';
+import { DealCard, Empty, PageTitle, TaskRow } from './primitives';
+import { Tag } from './Tag';
+
+export function Clients() {
+  const { data, edit, select } = useHub();
+  const [query, setQuery] = useState('');
+  const [archived, setArchived] = useState(false);
+  const clients = data.clients.filter(
+    (c) =>
+      c.archived === archived &&
+      includes([c.name, c.niche, c.contact, c.phone, c.email, ...c.tags].join(' '), query),
+  );
+  return (
+    <>
+      <PageTitle
+
+        title="Клиенты"
+      >
+        <button className="primary" onClick={() => edit({ kind: 'client' })}>
+          <Plus size={17} />
+          Новый клиент
+        </button>
+      </PageTitle>
+      <div className="toolbar">
+        <LocalSearch value={query} onChange={setQuery} placeholder="Найти клиента…" />
+        <div className="tabs">
+          <button aria-pressed={!archived} className={!archived ? 'selected' : ''} onClick={() => setArchived(false)}>
+            Активные
+          </button>
+          <button aria-pressed={archived} className={archived ? 'selected' : ''} onClick={() => setArchived(true)}>
+            Архив
+          </button>
+        </div>
+        <span className="muted">{countLabel(clients.length, ['запись', 'записи', 'записей'])}</span>
+      </div>
+      <div className="panel table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Клиент</th>
+              <th>Контакты</th>
+              <th>Теги</th>
+              <th>Сделки</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {clients.map((client) => (
+              <tr key={client.id}>
+                <td>
+                  <button className="person-cell" onClick={() => select({ kind: 'client', id: client.id })}>
+                    <span className="avatar">{clientInitials(client)}</span>
+                    <span>
+                      <strong title={client.name}>{client.name}</strong>
+                      <small>
+                        {client.type === 'company' ? (
+                          <>
+                            <Building2 size={12} />
+                            Компания{client.contact ? ` · ${client.contact}` : ''}
+                          </>
+                        ) : (
+                          <>
+                            <UserRound size={12} />
+                            Частное лицо
+                          </>
+                        )}
+                      </small>
+                    </span>
+                  </button>
+                </td>
+                <td>
+                  <div>{client.phone || '—'}</div>
+                  <small className="muted">{client.email}</small>
+                </td>
+                <td>
+                  <div className="tags">
+                    {client.tags.map((tag) => (
+                      <Tag key={tag} name={tag} color={client.tagColors[tag]} />
+                    ))}
+                  </div>
+                </td>
+                <td>{data.deals.filter((d) => d.clientId === client.id && !d.archived).length}</td>
+                <td>
+                  <button
+                    className="icon-button"
+                    aria-label={`Открыть ${client.name}`}
+                    onClick={() => select({ kind: 'client', id: client.id })}
+                  >
+                    <ArrowUpRight size={17} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!clients.length && (
+          <Empty
+            title={query ? 'Ничего не найдено' : archived ? 'Архив пуст' : 'Первый контакт — начало истории'}
+            text={query ? 'Попробуйте изменить запрос.' : 'Клиенты, их сделки и заметки будут собраны здесь.'}
+            action={!archived && !query ? 'Добавить клиента' : undefined}
+            onAction={() => edit({ kind: 'client' })}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+export function Deals() {
+  const { data, edit, select, execute, navigate } = useHub();
+  const [query, setQuery] = useState('');
+  const [mode, setMode] = useState<'board' | 'table'>('board');
+  const [archive, setArchive] = useState(false);
+  const [client, setClient] = useState('');
+  const [stageFilter, setStageFilter] = useState('');
+  const [taskFilter, setTaskFilter] = useState('');
+  const [sort, setSort] = useState('next');
+  const [dragOver, setDragOver] = useState<string | null>(null);
+  const visibleIds = new Set(visibleDeals(data).map((d) => d.id));
+  const next = nextTasks(data);
+  const activeStageIds = new Set(data.stages.filter((stage) => stage.kind === 'active').map((stage) => stage.id));
+  const create = (stageId?: string) =>
+    edit(data.clients.some((client) => !client.archived) ? { kind: 'deal', stageId } : { kind: 'client', stageId });
+  const deals = data.deals
+    .filter(
+      (d) =>
+        (archive ? !visibleIds.has(d.id) : visibleIds.has(d.id)) &&
+        (!client || d.clientId === client) &&
+        (!stageFilter || d.stageId === stageFilter) &&
+        (!taskFilter || archive || (activeStageIds.has(d.stageId) && nextTaskStatus(next.get(d.id)) === taskFilter)) &&
+        includes(`${d.title} ${clientLabel(data, d.clientId)}`, query),
+    )
+    .sort((a, b) =>
+      sort === 'amount'
+        ? (b.amount ?? -1) - (a.amount ?? -1)
+        : sort === 'due'
+          ? (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999')
+          : sort === 'next'
+            ? (next.get(a.id)?.dueDate ?? '9999').localeCompare(next.get(b.id)?.dueDate ?? '9999') ||
+                b.updatedAt.localeCompare(a.updatedAt)
+            : b.updatedAt.localeCompare(a.updatedAt),
+    );
+  return (
+    <>
+      <PageTitle
+
+        title="Сделки"
+      >
+        <button className="secondary" onClick={() => navigate('settings')}>
+          <SlidersHorizontal size={16} />
+          Этапы
+        </button>
+        <button className="primary" onClick={() => create()}>
+          <Plus size={17} />
+          {data.clients.some((client) => !client.archived) ? 'Добавить сделку' : 'Добавить клиента'}
+        </button>
+      </PageTitle>
+      <div className="toolbar wrap">
+        <LocalSearch value={query} onChange={setQuery} placeholder="Поиск по сделкам…" />
+        <select aria-label="Фильтр клиентов" value={client} onChange={(e) => setClient(e.target.value)}>
+          <option value="">Все клиенты</option>
+          {data.clients.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Фильтр этапов"
+          value={stageFilter}
+          onChange={(e) => setStageFilter(e.target.value)}
+        >
+          <option value="">Все этапы</option>
+          {data.stages.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Следующий шаг" value={taskFilter} disabled={archive} onChange={(e) => setTaskFilter(e.target.value)}>
+          <option value="">Все задачи</option>
+          <option value="missing">Без задач</option>
+          <option value="overdue">Просрочено</option>
+          <option value="today">На сегодня</option>
+          <option value="scheduled">Запланировано</option>
+        </select>
+        <select aria-label="Сортировка сделок" value={sort} onChange={(e) => setSort(e.target.value)}>
+          <option value="next">По ближайшей задаче</option>
+          <option value="updated">По изменению</option>
+          <option value="amount">По сумме ↓</option>
+          <option value="due">По сроку ↑</option>
+        </select>
+        <label className="inline-check">
+          <input type="checkbox" checked={archive} onChange={(e) => setArchive(e.target.checked)} />
+          Архив
+        </label>
+        <div className="tabs view-toggle">
+          <button
+            aria-label="Доска"
+            aria-pressed={mode === 'board'}
+            className={mode === 'board' ? 'selected' : ''}
+            onClick={() => setMode('board')}
+          >
+            <Columns3 size={17} />
+          </button>
+          <button
+            aria-label="Таблица"
+            aria-pressed={mode === 'table'}
+            className={mode === 'table' ? 'selected' : ''}
+            onClick={() => setMode('table')}
+          >
+            <List size={17} />
+          </button>
+        </div>
+      </div>
+      {mode === 'board' ? (
+        <>
+          <div className="board" tabIndex={0} role="region" aria-label="Этапы воронки">
+            {data.stages
+              .filter((s) => !stageFilter || s.id === stageFilter)
+              .map((stage) => {
+                const items = deals.filter((d) => d.stageId === stage.id);
+                return (
+                  <section
+                    key={stage.id}
+                    className={`board-column ${dragOver === stage.id ? 'drag-over' : ''}`}
+                    onDragOver={(e) => {
+                      if (archive) return;
+                      e.preventDefault();
+                      setDragOver(stage.id);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOver(null);
+                      if (!archive)
+                        void execute(
+                          appApi.moveDeal(e.dataTransfer.getData('text/plain'), stage.id),
+                          'Этап сделки изменён',
+                        );
+                    }}
+                  >
+                    <div className="column-heading">
+                      <span className={`stage-dot ${stage.kind}`} />
+                      <h2>{stage.name}</h2>
+                      <span className="count">{items.length}</span>
+                      {!archive && <button className="icon-button compact stage-add" aria-label={`Добавить сделку на этап ${stage.name}`}
+                        onClick={() => create(stage.id)}><Plus size={16} /></button>}
+                    </div>
+                    <div className="column-total">
+                      {money(items.reduce((sum, d) => sum + (d.amount ?? 0), 0))}
+                    </div>
+                    <div className="column-cards">
+                      {items.map((deal) => (
+                        <DealCard key={deal.id} deal={deal} next={next.get(deal.id)} archived={archive} />
+                      ))}
+                      {!items.length && <div className="column-empty">Пока нет сделок</div>}
+                    </div>
+                  </section>
+                );
+              })}
+          </div>
+        </>
+      ) : (
+        <div className="panel table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Сделка</th>
+                <th>Клиент</th>
+                <th>Сумма</th>
+                <th>Этап</th>
+                <th>Срок</th>
+              </tr>
+            </thead>
+            <tbody>
+              {deals.map((deal) => (
+                <tr key={deal.id}>
+                  <td>
+                    <button className="table-link" onClick={() => select({ kind: 'deal', id: deal.id })}>
+                      {deal.title}
+                      <ArrowUpRight size={14} />
+                    </button>
+                  </td>
+                  <td>{clientLabel(data, deal.clientId)}</td>
+                  <td>{money(deal.amount)}</td>
+                  <td>
+                    <span className="tag" title={data.stages.find((s) => s.id === deal.stageId)?.name}>
+                      {data.stages.find((s) => s.id === deal.stageId)?.name}
+                    </span>
+                  </td>
+                  <td>{displayDate(deal.dueDate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!deals.length && (
+            <Empty
+              title="Сделок пока нет"
+              text="Создай сделку или измените фильтры."
+              action={data.clients.some((client) => !client.archived) ? 'Добавить сделку' : 'Добавить клиента'}
+              onAction={() => create()}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+export function Tasks() {
+  const { data, edit } = useHub();
+  const [tab, setTab] = useState('all');
+  const [query, setQuery] = useState('');
+  const today = localDate();
+  const tasks = data.tasks
+    .filter(
+      (t) =>
+        isVisibleTask(t, data) &&
+        includes(`${t.title} ${t.description}`, query) &&
+        (tab === 'all' ||
+          (!t.completed &&
+            (tab === 'today'
+              ? t.dueDate === today
+              : tab === 'overdue'
+                ? !!t.dueDate && t.dueDate < today
+                : !!t.dueDate && t.dueDate > today))),
+    )
+    .sort(
+      (a, b) =>
+        Number(a.completed) - Number(b.completed) || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'),
+    );
+  return (
+    <>
+      <PageTitle
+
+        title="Задачи"
+      >
+        <button className="primary" onClick={() => edit({ kind: 'task' })}>
+          <Plus size={17} />
+          Новая задача
+        </button>
+      </PageTitle>
+      <div className="toolbar">
+        <div className="tabs">
+          {[
+            ['all', 'Все'],
+            ['today', 'Сегодня'],
+            ['overdue', 'Просроченные'],
+            ['upcoming', 'Предстоящие'],
+          ].map(([id, label]) => (
+            <button key={id} aria-pressed={tab === id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <LocalSearch value={query} onChange={setQuery} placeholder="Найти задачу…" />
+      </div>
+      <div className="panel task-list">
+        {tasks.length ? (
+          tasks.map((task) => <TaskRow key={task.id} task={task} />)
+        ) : (
+          <Empty
+            title="Здесь спокойно"
+            text="Нет задач для выбранного представления."
+            action="Добавить задачу"
+            onAction={() => edit({ kind: 'task' })}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+export function Notes() {
+  const { data, edit } = useHub();
+  const [query, setQuery] = useState('');
+  const notes = data.notes.filter(
+    (note) =>
+      !data.clients.find((c) => c.id === relatedClientId(data, note))?.archived &&
+      !data.deals.find((d) => d.id === note.dealId)?.archived &&
+      includes(`${note.body} ${clientLabel(data, relatedClientId(data, note))}`, query),
+  );
+  return (
+    <>
+      <PageTitle
+
+        title="Заметки"
+      >
+        <button className="primary" onClick={() => edit({ kind: 'note' })}>
+          <Plus size={17} />
+          Новая заметка
+        </button>
+      </PageTitle>
+      <div className="toolbar">
+        <LocalSearch value={query} onChange={setQuery} placeholder="Поиск в заметках…" />
+        <span className="muted">{countLabel(notes.length, ['заметка', 'заметки', 'заметок'])}</span>
+      </div>
+      {notes.length ? (
+        <div className="notes-grid">
+          {notes.map((note) => (
+            <button key={note.id} className="note-card" onClick={() => edit({ kind: 'note', id: note.id })}>
+              <span className="eyebrow">{clientLabel(data, relatedClientId(data, note))}</span>
+              <p>{uiText(note.body)}</p>
+              <span className="card-footer">
+                {displayDate(note.createdAt)}
+                <ArrowUpRight size={16} />
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="panel">
+          <Empty
+            title="Сохрани важную мысль"
+            text="Привяжите заметку к клиенту или сделке, чтобы не потерять контекст."
+            action="Добавить заметку"
+            onAction={() => edit({ kind: 'note' })}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+function LocalSearch({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <label className="local-search">
+      <Search size={16} />
+      <input
+        aria-label={placeholder}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
+}
