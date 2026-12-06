@@ -751,9 +751,9 @@ tbody tr:hover {
 .table-link:hover {
   color: var(--blue);
 }
-.board-frame { position: relative; }
+.board-frame { --board-step-gap: 12px; position: relative; }
 .board-step {
-  --board-step-size: min(44px, calc(var(--content-gutter) - 3px));
+  --board-step-size: min(44px, calc(var(--content-gutter) - var(--board-step-gap) - 4px));
   position: absolute;
   inset-block-start: min(203px, 30vh);
   width: var(--board-step-size);
@@ -763,8 +763,8 @@ tbody tr:hover {
   background: var(--surface-1);
   color: var(--ink);
 }
-.board-step-previous { inset-inline-end: calc(100% + 3px); }
-.board-step-next { inset-inline-start: calc(100% + 3px); }
+.board-step-previous { inset-inline-end: calc(100% + var(--board-step-gap)); }
+.board-step-next { inset-inline-start: calc(100% + var(--board-step-gap)); }
 .board-step[aria-disabled='true'], .board-step[aria-disabled='true']:hover {
   color: var(--muted);
   background: var(--surface-1);
@@ -784,8 +784,8 @@ tbody tr:hover {
   cursor: grabbing;
   user-select: none;
 }
-@media (max-width: 950px) {
-  .board-frame[data-navigation] { padding: 52px 0 0; }
+@media (max-width: 1200px) {
+  .board-frame[data-navigation] { padding-block-start: calc(44px + var(--board-step-gap)); }
   .board-step { --board-step-size: 44px; inset-block-start: 0; }
   .board-step-previous { inset-inline: 0 auto; }
   .board-step-next { inset-inline: auto 0; }

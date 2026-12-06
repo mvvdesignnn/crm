@@ -96,8 +96,9 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     const rightArrow = (await nextStage.boundingBox())!;
     expect(boardRect.x).toBe(toolbarRect.x);
     expect(boardRect.width).toBe(toolbarRect.width);
-    expect(leftArrow.x + leftArrow.width).toBeLessThan(boardRect.x);
-    expect(rightArrow.x).toBeGreaterThan(boardRect.x + boardRect.width);
+    expect(boardRect.x - (leftArrow.x + leftArrow.width)).toBeCloseTo(12);
+    expect(rightArrow.x - (boardRect.x + boardRect.width)).toBeCloseTo(12);
+    expect(page.viewportSize()!.width - (rightArrow.x + rightArrow.width)).toBeGreaterThanOrEqual(3.9);
     await nextStage.focus();
     await nextStage.press('Enter');
     await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
