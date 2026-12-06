@@ -1,6 +1,6 @@
 import { _electron as electron, chromium, expect, test, type Page } from '@playwright/test';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const browserUrl = 'http://127.0.0.1:4191/';
@@ -12,11 +12,17 @@ async function choose(page: Page, field: string, option: string) {
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
-async function addClient(page: Page, name: string) {
+async function addClient(page: Page, name: string, withContacts = false) {
   await page.getByRole('button', { name: 'Добавить клиента', exact: true }).click();
   const editor = page.getByRole('dialog');
   await expect(editor).toBeVisible();
   await editor.getByLabel('Имя или название').fill(name);
+  if (withContacts) {
+    await editor.locator('input[type="file"]').setInputFiles(resolve('pwa/icons/icon-192.png'));
+    await expect(editor.locator('.client-avatar img')).toHaveAttribute('src', /^data:image\/webp/);
+    await editor.getByRole('button', { name: 'Добавить контакт' }).click();
+    await editor.getByLabel('Ссылка или контакт', { exact: true }).fill('@test_studio');
+  }
   await editor.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(editor).toBeHidden();
 }
@@ -63,6 +69,8 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await page.getByRole('button', { name: 'Демо с примерами' }).click();
     await expect(page.getByText('Демонстрационные данные')).toBeVisible();
     await page.screenshot({ path: info.outputPath('desktop-light.png') });
+    await expect(page.getByRole('region', { name: 'Сумма в работе' })).toHaveCSS('background-color', 'rgb(0, 13, 255)');
+    await expect(page.locator('.check-box').first()).toHaveCSS('width', '18px');
     await nav(page).getByRole('button', { name: 'Сделки' }).click();
     await expect(page.locator('.deal-card').filter({ hasText: demoTitle })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Следующий шаг' })).toHaveCSS('font-size', '16px');
@@ -75,15 +83,37 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await choose(page, 'Этап сделки', 'В работе');
     await expect(page.getByText(/Обсуждение → В работе/)).toBeVisible();
     await page.getByRole('button', { name: 'Назад к списку' }).click();
+    await expect(page.getByRole('button', { name: 'Доска', exact: true })).toHaveCSS('border-radius', '50%');
+    await page.getByRole('button', { name: 'Этапы', exact: true }).click();
+    const stages = page.getByRole('region', { name: 'Этапы воронки', exact: true });
+    await stages.getByRole('button', { name: 'Добавить этап', exact: true }).click();
+    const stageEditor = page.getByRole('dialog');
+    await stageEditor.getByLabel('Название этапа').fill('Смета');
+    await stageEditor.getByText('Жёлтый', { exact: true }).click();
+    await stageEditor.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await expect(stageEditor).toBeHidden();
+    const estimate = stages.locator('.stage-setting').filter({ hasText: 'Смета' });
+    await expect(estimate.locator('.stage-label')).toHaveAttribute('data-stage-color', 'yellow');
+    await estimate.locator('.stage-grip').dragTo(stages.locator('.stage-setting').first(), { targetPosition: { x: 7, y: 1 } });
+    await expect(stages.locator('.stage-setting').first()).toContainText('Смета');
+    await page.getByRole('button', { name: 'Таблица', exact: true }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Портфолио мастерской' }).locator('.stage-label'))
+      .toHaveAttribute('data-stage-color', 'green');
+    await nav(page).getByRole('button', { name: 'Аналитика' }).click();
+    await expect(page.getByText('50 %', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Портфолио мастерской/ })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('analytics-light.png') });
     await page.getByRole('button', { name: 'Выйти из демо' }).click();
     await expect(page.getByText('Открытых задач пока нет')).toBeVisible();
 
     await context.setOffline(true);
     await page.reload();
-    await addClient(page, firstClient);
+    await addClient(page, firstClient, true);
     await page.reload();
     await nav(page).getByRole('button', { name: 'Клиенты' }).click();
     await expect(page.getByText(firstClient, { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Telegram' })).toHaveAttribute('href', 'https://t.me/test_studio');
+    await expect(page.locator('.client-avatar img')).toBeVisible();
     await nav(page).getByRole('button', { name: 'Настройки' }).click();
     const [backup] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Сохранить копию' }).click(),
@@ -117,7 +147,7 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
       for (const theme of ['светлую', 'тёмную']) {
         const toggle = page.getByRole('button', { name: `Включить ${theme} тему` });
         if (await toggle.isVisible()) await toggle.click();
-        for (const route of ['Сегодня', 'Сделки', 'Клиенты', 'Задачи', 'Заметки', 'Настройки']) {
+        for (const route of ['Сегодня', 'Сделки', 'Клиенты', 'Задачи', 'Заметки', 'Аналитика', 'Настройки']) {
           await nav(page).getByRole('button', { name: route }).click();
           expect(await page.evaluate(() => document.documentElement.scrollWidth), `${route}, ${width}px`).toBe(width);
           if (route === 'Клиенты') await expect(page.getByRole('columnheader', { name: 'Клиент', exact: true })).toHaveCSS('font-size', '14px');
@@ -126,9 +156,12 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
       }
     }
     await nav(page).getByRole('button', { name: 'Настройки' }).click();
+    await expect(page.getByText('Воронка сделок', { exact: true })).toHaveCount(0);
+    await choose(page, 'Масштаб текста', '110% — крупнее на 10%');
+    await expect(page.locator('html')).toHaveCSS('font-size', '17.6px');
     await choose(page, 'Масштаб текста', '150% — крупнее на 50%');
     await expect(page.getByRole('heading', { name: 'Текст и читаемость' })).toBeVisible();
-    for (const route of ['Сегодня', 'Сделки', 'Клиенты', 'Задачи', 'Заметки', 'Настройки']) {
+    for (const route of ['Сегодня', 'Сделки', 'Клиенты', 'Задачи', 'Заметки', 'Аналитика', 'Настройки']) {
       await nav(page).getByRole('button', { name: route }).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth), `${route}, 320px, масштаб 150%`).toBe(320);
     }

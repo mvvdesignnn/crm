@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { localDate, nextTasks } from '../src/shared/domain';
+import { crmAnalytics } from '../src/shared/analytics';
+import { isSocialUrl, socialUrl } from '../src/shared/social';
+import { reorderStageIds } from '../src/shared/stages';
 import { newWorkspace, parseWorkspace, serializeWorkspace, workspaceCommands } from '../src/shared/workspace';
 
 function fixture() {
@@ -54,7 +57,57 @@ describe('CRM workspace', () => {
     const raw = JSON.parse(serializeWorkspace(model.data));
     raw.data.clients = [];
     expect(() => parseWorkspace(JSON.stringify(raw))).toThrow('связи');
-    raw.version = 2;
+    raw.version = 3;
     expect(() => parseWorkspace(JSON.stringify(raw))).toThrow('версию');
+  });
+
+  it('loads version 1 without added fields and keeps stage settings and contacts in version 2', async () => {
+    const model = fixture();
+    const clientId = await model.commands.saveClient(model.client);
+    const legacy = JSON.parse(serializeWorkspace(model.data));
+    legacy.version = 1;
+    for (const stage of legacy.data.stages) delete stage.color;
+    for (const deal of legacy.data.deals) delete deal.lostDate;
+    delete legacy.data.clients[0].avatar;
+    delete legacy.data.clients[0].socials;
+    expect(parseWorkspace(JSON.stringify(legacy)).clients[0]).toMatchObject({ avatar: null, socials: [] });
+    const stageId = await model.commands.saveStage({ name: 'Пауза', color: 'yellow' });
+    const order = model.data.stages.filter((stage) => stage.kind === 'active').map((stage) => stage.id);
+    await model.commands.reorderStages(reorderStageIds(order, stageId, order[0], 'before'));
+    await model.commands.saveClient({
+      ...model.client, id: clientId, work: undefined,
+      avatar: 'data:image/png;base64,AAAA',
+      socials: [{ platform: 'telegram', value: '@form_studio' }],
+    });
+    const updated = parseWorkspace(serializeWorkspace(model.data));
+    expect(updated.stages[0]).toMatchObject({ name: 'Пауза', color: 'yellow' });
+    expect(updated.clients[0].socials).toEqual([{ platform: 'telegram', value: '@form_studio' }]);
+    expect(updated.clients[0].avatar).toBe('data:image/png;base64,AAAA');
+  });
+
+  it('counts outcomes by result date and retains archived results in analytics', async () => {
+    const model = fixture();
+    const clientId = await model.commands.saveClient(model.client);
+    const id = model.data.deals[0].id;
+    const won = model.data.stages.find((stage) => stage.kind === 'won')!;
+    const lost = model.data.stages.find((stage) => stage.kind === 'lost')!;
+    await model.commands.moveDeal(id, won.id);
+    const rejection = await model.commands.saveDeal({
+      title: 'Отказ', clientId, stageId: lost.id, amount: 10, dueDate: null,
+    });
+    await model.commands.archiveDeal(id, true);
+    expect(crmAnalytics(model.data, 7)).toMatchObject({ won: 1, lost: 1, winRate: 50, wonAmount: 1200000 });
+    model.data.deals.find((deal) => deal.id === rejection)!.lostDate = null;
+    expect(crmAnalytics(model.data, 7)).toMatchObject({ lost: 0, undated: 1 });
+    expect(crmAnalytics(model.data, 'all')).toMatchObject({ lost: 1, undated: 1, winRate: 50 });
+  });
+
+  it('only opens official HTTPS contact links', () => {
+    expect(socialUrl('telegram', '@form_studio')).toBe('https://t.me/form_studio');
+    expect(socialUrl('whatsapp', '+7 900 000-00-00')).toBe('https://wa.me/79000000000');
+    expect(socialUrl('max', 'max.ru/u/example')).toBe('https://max.ru/u/example');
+    expect(isSocialUrl('https://vk.com/studio')).toBe(true);
+    expect(isSocialUrl('https://t.me.fake.test/form_studio')).toBe(false);
+    expect(socialUrl('telegram', 'https://t.me@fake.test/form_studio')).toBeNull();
   });
 });

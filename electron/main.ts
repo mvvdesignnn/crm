@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, shell } from 'electron';
 import { join, resolve, extname, sep } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { ZodError } from 'zod';
 import type { AppApi } from '../src/shared/types';
 import { workspaceCommands } from '../src/shared/workspace';
+import { isSocialUrl } from '../src/shared/social';
 import { readTextScale, saveTextScale } from './preferences';
 import { WorkspaceFiles } from './workspace-files';
 
@@ -124,7 +125,11 @@ async function start() {
       nodeIntegration: false, spellcheck: false, webSecurity: true,
     },
   });
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isSocialUrl(url)) void shell.openExternal(url).catch((error: unknown) =>
+      dialog.showErrorBox('Не удалось открыть ссылку', errorText(error)));
+    return { action: 'deny' };
+  });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(window!, {

@@ -8,7 +8,7 @@ export function SearchResults() {
   const clients = data.clients.filter(
     (c) =>
       !c.archived &&
-      includes(`${c.name} ${c.niche} ${c.contact} ${c.phone} ${c.email} ${c.tags.join(' ')}`, search),
+      includes([c.name, c.niche, c.contact, c.phone, c.email, ...c.tags, ...c.socials.map((link) => link.value)].join(' '), search),
   );
   const deals = data.deals.filter(
     (d) =>
@@ -61,7 +61,7 @@ export function SearchResults() {
         description={
           search.trim()
             ? `По запросу «${search}» · найдено ${results.length}`
-            : 'Введи запрос в строке поиска сверху.'
+            : 'Введи запрос в строке поиска сверху'
         }
       />
       <div className="panel">
@@ -84,7 +84,7 @@ export function SearchResults() {
         ) : (
           <Empty
             title={search.trim() ? 'Совпадений пока нет' : 'Что будем искать?'}
-            text="Поиск по клиентам, сделкам, задачам и текстам заметок. Архивные записи скрыты."
+            text="Поиск по клиентам, сделкам, задачам и текстам заметок. Архивные записи скрыты"
           />
         )}
       </div>

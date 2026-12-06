@@ -11,8 +11,14 @@ import {
   SlidersHorizontal,
   Building2,
   UserRound,
+  GripVertical,
 } from 'lucide-react';
-import { useHub, includes, clientInitials, clientLabel, relatedClientId, visibleDeals } from './hub';
+import { dealDragType, stageDragType } from '../shared/stages';
+import { StageLabel } from './StageLabel';
+import { StageManager, useStageDrag } from './StageManager';
+import { ClientSocialLinks } from './ClientSocials';
+import { ClientAvatar } from './ClientAvatar';
+import { useHub, includes, clientLabel, relatedClientId, visibleDeals } from './hub';
 import { displayDate, isVisibleTask, localDate, money, nextTasks, nextTaskStatus } from '../shared/domain';
 import { countLabel, uiText } from '../shared/typography';
 import { DealCard, Empty, PageTitle, TaskRow } from './primitives';
@@ -25,7 +31,7 @@ export function Clients() {
   const clients = data.clients.filter(
     (c) =>
       c.archived === archived &&
-      includes([c.name, c.niche, c.contact, c.phone, c.email, ...c.tags].join(' '), query),
+      includes([c.name, c.niche, c.contact, c.phone, c.email, ...c.tags, ...c.socials.map((link) => link.value)].join(' '), query),
   );
   return (
     <>
@@ -66,7 +72,7 @@ export function Clients() {
               <tr key={client.id}>
                 <td>
                   <button className="person-cell" onClick={() => select({ kind: 'client', id: client.id })}>
-                    <span className="avatar">{clientInitials(client)}</span>
+                    <ClientAvatar name={client.name} avatar={client.avatar} />
                     <span>
                       <strong title={client.name}>{client.name}</strong>
                       <small>
@@ -86,8 +92,10 @@ export function Clients() {
                   </button>
                 </td>
                 <td>
-                  <div>{client.phone || '—'}</div>
-                  <small className="muted">{client.email}</small>
+                  {client.phone && <div>{client.phone}</div>}
+                  {client.email && <small className="muted">{client.email}</small>}
+                  <ClientSocialLinks links={client.socials} />
+                  {!client.phone && !client.email && !client.socials.length && <span className="muted">—</span>}
                 </td>
                 <td>
                   <div className="tags">
@@ -113,7 +121,7 @@ export function Clients() {
         {!clients.length && (
           <Empty
             title={query ? 'Ничего не найдено' : archived ? 'Архив пуст' : 'Первый контакт — начало истории'}
-            text={query ? 'Попробуйте изменить запрос.' : 'Клиенты, их сделки и заметки будут собраны здесь.'}
+            text={query ? 'Попробуй изменить запрос' : 'Клиенты, их сделки и заметки будут собраны здесь'}
             action={!archived && !query ? 'Добавить клиента' : undefined}
             onAction={() => edit({ kind: 'client' })}
           />
@@ -123,15 +131,19 @@ export function Clients() {
   );
 }
 export function Deals() {
-  const { data, edit, select, execute, navigate } = useHub();
+  const { data, edit, select, execute } = useHub();
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'board' | 'table'>('board');
   const [archive, setArchive] = useState(false);
   const [client, setClient] = useState('');
-  const [stageFilter, setStageFilter] = useState('');
+  const [selectedStage, setStageFilter] = useState('');
+  const stageFilter = data.stages.some((stage) => stage.id === selectedStage) ? selectedStage : '';
   const [taskFilter, setTaskFilter] = useState('');
   const [sort, setSort] = useState('next');
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [manage, setManage] = useState(false);
+  const stageDrag = useStageDrag('x');
+  const canReorder = !archive && !stageFilter;
   const visibleIds = new Set(visibleDeals(data).map((d) => d.id));
   const next = nextTasks(data);
   const activeStageIds = new Set(data.stages.filter((stage) => stage.kind === 'active').map((stage) => stage.id));
@@ -162,7 +174,8 @@ export function Deals() {
 
         title="Сделки"
       >
-        <button className="secondary" onClick={() => navigate('settings')}>
+        <button className="secondary" aria-expanded={manage} aria-controls={manage ? 'deal-stages' : undefined}
+          onClick={() => setManage((open) => !open)}>
           <SlidersHorizontal size={16} />
           Этапы
         </button>
@@ -171,8 +184,9 @@ export function Deals() {
           {data.clients.some((client) => !client.archived) ? 'Добавить сделку' : 'Добавить клиента'}
         </button>
       </PageTitle>
+      {manage && <StageManager />}
       <div className="toolbar wrap">
-        <LocalSearch value={query} onChange={setQuery} placeholder="Поиск по сделкам…" />
+        <LocalSearch value={query} onChange={setQuery} placeholder={uiText("Поиск по сделкам…")} />
         <SelectControl aria-label="Фильтр клиентов" value={client} onChange={(e) => setClient(e.target.value)}>
           <option value="">Все клиенты</option>
           {data.clients.map((c) => (
@@ -189,22 +203,22 @@ export function Deals() {
           <option value="">Все этапы</option>
           {data.stages.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name}
+              <StageLabel stage={s} />
             </option>
           ))}
         </SelectControl>
         <SelectControl aria-label="Следующий шаг" value={taskFilter} disabled={archive} onChange={(e) => setTaskFilter(e.target.value)}>
           <option value="">Все задачи</option>
-          <option value="missing">Без задач</option>
+          <option value="missing">{uiText("Без задач")}</option>
           <option value="overdue">Просрочено</option>
-          <option value="today">На сегодня</option>
+          <option value="today">{uiText("На сегодня")}</option>
           <option value="scheduled">Запланировано</option>
         </SelectControl>
         <SelectControl aria-label="Сортировка сделок" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="next">По ближайшей задаче</option>
-          <option value="updated">По изменению</option>
-          <option value="amount">По сумме ↓</option>
-          <option value="due">По сроку ↑</option>
+          <option value="next">{uiText("По ближайшей задаче")}</option>
+          <option value="updated">{uiText("По изменению")}</option>
+          <option value="amount">{uiText("По сумме ↓")}</option>
+          <option value="due">{uiText("По сроку ↑")}</option>
         </SelectControl>
         <label className="inline-check">
           <input type="checkbox" checked={archive} onChange={(e) => setArchive(e.target.checked)} />
@@ -240,27 +254,36 @@ export function Deals() {
                   <section
                     key={stage.id}
                     className={`board-column ${dragOver === stage.id ? 'drag-over' : ''}`}
+                    data-drop={stageDrag.target?.id === stage.id ? stageDrag.target.side : undefined}
                     onDragOver={(e) => {
-                      if (archive) return;
+                      if (canReorder && e.dataTransfer.types.includes(stageDragType)) return stageDrag.over(e, stage.id);
+                      if (archive || !e.dataTransfer.types.includes(dealDragType)) return;
                       e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
                       setDragOver(stage.id);
                     }}
                     onDragLeave={(e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(null);
+                      stageDrag.leave(e);
+                      if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragOver(null);
                     }}
                     onDrop={(e) => {
+                      if (canReorder && e.dataTransfer.types.includes(stageDragType)) return stageDrag.drop(e, stage.id);
                       e.preventDefault();
                       setDragOver(null);
-                      if (!archive)
+                      const dealId = e.dataTransfer.getData(dealDragType);
+                      if (!archive && dealId)
                         void execute(
-                          appApi.moveDeal(e.dataTransfer.getData('text/plain'), stage.id),
+                          appApi.moveDeal(dealId, stage.id),
                           'Этап сделки изменён',
                         );
                     }}
                   >
                     <div className="column-heading">
-                      <span className={`stage-dot ${stage.kind}`} />
-                      <h2>{stage.name}</h2>
+                      {canReorder && stage.kind === 'active' && <span className="stage-grip" draggable
+                        title={uiText('Перетащить этап')} onDragStart={(event) => stageDrag.start(event, stage.id)}
+                        onDragEnd={stageDrag.end}><GripVertical size={17} /></span>}
+                      <h2><button className="stage-label-button" title={uiText(`Изменить этап «${stage.name}»`)}
+                        onClick={() => edit({ kind: 'stage', id: stage.id })}><StageLabel stage={stage} /></button></h2>
                       <span className="count">{items.length}</span>
                       {!archive && <button className="icon-button compact stage-add" aria-label={`Добавить сделку на этап ${stage.name}`}
                         onClick={() => create(stage.id)}><Plus size={16} /></button>}
@@ -270,7 +293,8 @@ export function Deals() {
                     </div>
                     <div className="column-cards">
                       {items.map((deal) => (
-                        <DealCard key={deal.id} deal={deal} next={next.get(deal.id)} archived={archive} />
+                        <DealCard key={deal.id} deal={deal} stage={stage} next={next.get(deal.id)} archived={archive}
+                          onDragEnd={() => setDragOver(null)} />
                       ))}
                       {!items.length && <div className="column-empty">Пока нет сделок</div>}
                     </div>
@@ -303,9 +327,10 @@ export function Deals() {
                   <td>{clientLabel(data, deal.clientId)}</td>
                   <td>{money(deal.amount)}</td>
                   <td>
-                    <span className="tag" title={data.stages.find((s) => s.id === deal.stageId)?.name}>
-                      {data.stages.find((s) => s.id === deal.stageId)?.name}
-                    </span>
+                    <button className="stage-label-button" title={uiText('Изменить метку этапа')}
+                      onClick={() => edit({ kind: 'stage', id: deal.stageId })}>
+                      <StageLabel stage={data.stages.find((stage) => stage.id === deal.stageId)} />
+                    </button>
                   </td>
                   <td>{displayDate(deal.dueDate)}</td>
                 </tr>
@@ -315,7 +340,7 @@ export function Deals() {
           {!deals.length && (
             <Empty
               title="Сделок пока нет"
-              text="Создай сделку или измените фильтры."
+              text="Создай сделку или измени фильтры"
               action={data.clients.some((client) => !client.archived) ? 'Добавить сделку' : 'Добавить клиента'}
               onAction={() => create()}
             />
@@ -379,7 +404,7 @@ export function Tasks() {
         ) : (
           <Empty
             title="Здесь спокойно"
-            text="Нет задач для выбранного представления."
+            text="Нет задач для выбранного представления"
             action="Добавить задачу"
             onAction={() => edit({ kind: 'task' })}
           />
@@ -409,7 +434,7 @@ export function Notes() {
         </button>
       </PageTitle>
       <div className="toolbar">
-        <LocalSearch value={query} onChange={setQuery} placeholder="Поиск в заметках…" />
+        <LocalSearch value={query} onChange={setQuery} placeholder={uiText("Поиск в заметках…")} />
         <span className="muted">{countLabel(notes.length, ['заметка', 'заметки', 'заметок'])}</span>
       </div>
       {notes.length ? (
@@ -429,7 +454,7 @@ export function Notes() {
         <div className="panel">
           <Empty
             title="Сохрани важную мысль"
-            text="Привяжите заметку к клиенту или сделке, чтобы не потерять контекст."
+            text="Привяжи заметку к клиенту или сделке, чтобы не потерять контекст"
             action="Добавить заметку"
             onAction={() => edit({ kind: 'note' })}
           />

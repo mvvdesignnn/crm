@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { Client, Deal, Note, Snapshot, Task, Result, Settings } from '../shared/types';
-export type View = 'overview' | 'clients' | 'deals' | 'tasks' | 'notes' | 'settings' | 'search';
+export type View = 'overview' | 'clients' | 'deals' | 'tasks' | 'notes' | 'analytics' | 'settings' | 'search';
 export type Selection = { kind: 'client' | 'deal'; id: string } | null;
 export type Editor = {
   kind: 'client' | 'deal' | 'task' | 'note' | 'stage';
@@ -42,14 +42,6 @@ export function relatedClientId(data: Snapshot, item: Task | Note) {
 }
 export function visibleDeals(data: Snapshot) {
   return data.deals.filter((d) => !d.archived && !data.clients.find((c) => c.id === d.clientId)?.archived);
-}
-export function clientInitials(client: Client) {
-  return client.name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((s) => s[0])
-    .join('')
-    .toUpperCase();
 }
 export function formRecord(
   data: Snapshot,

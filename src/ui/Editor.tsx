@@ -2,6 +2,11 @@ import { SelectControl } from '../components/ui/select';
 import { appApi } from '../platform';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
+import { StagePalette } from './StageLabel';
+import { ClientSocialEditor } from './ClientSocials';
+import { AvatarEditor } from './ClientAvatar';
+import type { StageColor } from '../shared/stages';
+import type { SocialLink } from '../shared/social';
 import { X, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useHub, formRecord, type Editor as EditorType } from './hub';
 import { localDate, parseMoney } from '../shared/domain';
@@ -21,10 +26,13 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
     value === null || value === undefined ? '' : String(Number(value) / 100).replace('.', ',');
   const initial = {
     name: String(record?.name ?? stage?.name ?? ''),
+    stageColor: (stage?.color ?? null) as StageColor | null,
     type: String(record?.type ?? 'person'),
     contact: String(record?.contact ?? ''),
     phone: String(record?.phone ?? ''),
     email: String(record?.email ?? ''),
+    socials: (record?.socials as SocialLink[] | undefined) ?? [],
+    avatar: (record?.avatar as string | null | undefined) ?? null,
     tags: (record?.tags as string[] | undefined)?.join(', ') ?? '',
     tagColors: JSON.stringify(record?.tagColors ?? {}),
     niche: String(record?.niche ?? ''),
@@ -51,16 +59,17 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
   const [values, setValues] = useState(initial);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [open, setOpen] = useState(true);
   const [origin] = useState(() => document.activeElement as HTMLElement | null);
   const dialog = useRef<HTMLDivElement>(null);
   const dirty = JSON.stringify(values) !== baseline;
   const close = () => {
-    if (!busy && (!dirty || window.confirm('Закрыть форму без сохранения изменений?'))) setOpen(false);
+    if (!busy && !avatarBusy && (!dirty || window.confirm('Закрыть форму без сохранения изменений?'))) setOpen(false);
   };
   function initialFocus() {
     const firstField = dialog.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-      'form input:not([type="hidden"]):not([aria-hidden="true"]), form textarea',
+      'form input:not([hidden]):not([type="hidden"]):not([type="file"]):not([aria-hidden="true"]), form textarea',
     );
     if (firstField instanceof HTMLInputElement && firstField.type === 'text' && firstField.value) {
       firstField.setSelectionRange(0, firstField.value.length);
@@ -84,7 +93,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
   useEffect(() => {
     if (error) dialog.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' });
   }, [error]);
-  const field = (key: keyof typeof values) => ({
+  const field = <K extends keyof typeof values,>(key: K) => ({
     value: values[key],
     onChange: (event: { target: { value: string } }) =>
       setValues((v) => ({ ...v, [key]: event.target.value })),
@@ -128,7 +137,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || avatarBusy) return;
     setBusy(true);
     setError('');
     try {
@@ -141,6 +150,8 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
           contact: values.contact,
           phone: values.phone,
           email: values.email,
+          socials: values.socials,
+          avatar: values.avatar,
           niche: values.niche,
           tagColors: Object.fromEntries(Object.entries(colorMap).filter(([tag]) => tags.includes(tag))),
           work:
@@ -191,14 +202,14 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
           clientId: values.clientId || null,
           dealId: values.dealId || null,
         });
-      else result = await appApi.saveStage({ id, name: values.name });
+      else result = await appApi.saveStage({ id, name: values.name, color: values.stageColor });
       if (!result.ok) {
         setError(result.error);
         return;
       }
       if (await execute(Promise.resolve(result), 'Изменения сохранены')) setOpen(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Не удалось сохранить изменения.');
+      setError(e instanceof Error ? e.message : 'Не удалось сохранить изменения');
     } finally {
       setBusy(false);
     }
@@ -244,7 +255,9 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
           <fieldset disabled={busy}>
             {target.kind === 'client' && (
               <>
-                <Field label="Имя или название">
+                <AvatarEditor name={values.name} avatar={values.avatar} setBusy={setAvatarBusy}
+                  change={(avatar) => setValues((v) => ({ ...v, avatar }))} />
+                <Field label={uiText("Имя или название")}>
                   <input required maxLength={240} {...field('name')} />
                 </Field>
                 <Field label="Тип клиента">
@@ -266,7 +279,8 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                     <input type="email" {...field('email')} />
                   </Field>
                 </div>
-                <Field label="Теги через запятую">
+                <ClientSocialEditor links={values.socials} change={(socials) => setValues((v) => ({ ...v, socials }))} />
+                <Field label={uiText("Теги через запятую")}>
                   <input placeholder="Постоянный, дизайн, рекомендации" {...field('tags')} />
                 </Field>
                 {tags.length > 0 && (
@@ -314,13 +328,13 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                   </div>
                 )}
                 <div className="form-section-heading">
-                  <h3>Работа и оплата</h3>
-                  <p>{uiText('Одна основная сделка: статус, даты и суммы общие с доской сделок.')}</p>
+                  <h3>{uiText("Работа и оплата")}</h3>
+                  <p>{uiText('Одна основная сделка: статус, даты и суммы общие с доской сделок')}</p>
                 </div>
                 <Field label="Ниша">
                   <input
                     maxLength={240}
-                    placeholder="Например, недвижимость или образование"
+                    placeholder={uiText("Например, недвижимость или образование")}
                     {...field('niche')}
                   />
                 </Field>
@@ -331,7 +345,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                       value={values.workDealId}
                       onChange={(event) => chooseWork(event.target.value)}
                     >
-                      <option value="none">Не выбрана</option>
+                      <option value="none">{uiText("Не выбрана")}</option>
                       <option value="new">Создать новую рабочую карточку</option>
                       {data.deals
                         .filter(
@@ -349,12 +363,12 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                 <p className="form-hint">
                   {uiText(
                     archivedClient || selectedWork?.archived
-                      ? 'Для изменения работы сначала восстановите клиента и основную сделку из архива.'
+                      ? 'Сначала восстанови клиента и основную сделку из архива'
                       : values.workDealId === 'none'
-                        ? 'Выбери существующую сделку или создайте рабочую карточку. Другие сделки не изменятся.'
+                        ? 'Выбери существующую сделку или создай рабочую карточку'
                         : values.workDealId === 'new'
-                          ? 'При сохранении появится одна карточка в выбранном этапе сделок.'
-                          : 'Изменения будут сохранены в выбранной сделке. Новая карточка не создаётся.',
+                          ? 'При сохранении появится одна карточка в выбранном этапе сделок'
+                          : 'Изменения будут сохранены в выбранной сделке. Новая карточка не создаётся',
                   )}
                 </p>
                 <WorkFields
@@ -388,14 +402,14 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                 </Field>
                 {!clients.length && (
                   <div className="form-hint">
-                    Для сделки нужен клиент.{' '}
+                    {uiText("Для сделки нужен клиент")}{' '}
                     <button
                       type="button"
                       className="text-button"
                       onClick={() => {
                         if (
                           !dirty ||
-                          confirm('Перейти к созданию клиента? Изменения сделки не будут сохранены.')
+                          confirm('Перейти к созданию клиента? Изменения сделки не будут сохранены')
                         )
                           edit({ kind: 'client' });
                       }}
@@ -407,7 +421,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                 )}
                 {target.id && data.clients.some((client) => client.primaryDealId === target.id) && (
                   <p className="form-hint">
-                    Основная сделка клиента. Даты и оплата также доступны в карточке клиента.
+                    {uiText("Основная сделка клиента. Даты и оплата также доступны в карточке клиента")}
                   </p>
                 )}
                 <WorkFields values={values} stages={data.stages} change={changeWork} />
@@ -449,7 +463,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
               <div className="form-grid">
                 <Field label="Клиент">
                   <SelectControl value={values.clientId} onChange={(e) => selectClient(e.target.value)}>
-                    <option value="">Без клиента</option>
+                    <option value="">{uiText("Без клиента")}</option>
                     {clients.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -471,7 +485,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                       }));
                     }}
                   >
-                    <option value="">Без сделки</option>
+                    <option value="">{uiText("Без сделки")}</option>
                     {deals.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.title}
@@ -482,17 +496,21 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
               </div>
             )}
             {target.kind === 'note' && (
-              <p className="form-hint">Выбери клиента или сделку, чтобы сохранить контекст.</p>
+              <p className="form-hint">{uiText("Выбери клиента или сделку, чтобы сохранить контекст")}</p>
             )}
             {target.kind === 'stage' && (
-              <Field label="Название этапа">
-                <input required maxLength={240} {...field('name')} />
-              </Field>
+              <>
+                <Field label="Название этапа">
+                  <input required maxLength={240} {...field('name')} />
+                </Field>
+                <StagePalette value={values.stageColor} onChange={(color) => setValues((v) => ({ ...v, stageColor: color }))} />
+                <p className="form-hint">{uiText('Цвет применится к метке этого этапа во всех сделках')}</p>
+              </>
             )}
           </fieldset>
           {error && (
             <p className="form-error" role="alert">
-              {error}
+              {uiText(error)}
             </p>
           )}
         </div>
@@ -512,7 +530,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
           <button type="button" className="secondary" disabled={busy} onClick={close}>
             Отмена
           </button>
-          <button type="submit" className="primary" disabled={busy}>
+          <button type="submit" className="primary" disabled={busy || avatarBusy}>
             {busy ? 'Сохранение…' : 'Сохранить'}
           </button>
         </div>

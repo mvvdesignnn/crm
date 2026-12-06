@@ -1,5 +1,6 @@
 import { ZodError } from 'zod';
 import { version } from '../package.json';
+import { textScales } from './shared/types';
 import { localDate } from './shared/domain';
 import type { AppApi, Result, Snapshot, TextScale } from './shared/types';
 import { maxBackupBytes, newWorkspace, parseWorkspace, serializeWorkspace, workspaceCommands } from './shared/workspace';
@@ -86,8 +87,7 @@ function download(raw: string, name: string) {
 }
 
 const browserSettings = () => ({
-  textScale: ([125, 150].includes(Number(localStorage.getItem('hod-crm.text-scale')))
-    ? Number(localStorage.getItem('hod-crm.text-scale')) : 100) as TextScale,
+  textScale: textScales.find((scale) => String(scale) === localStorage.getItem('hod-crm.text-scale')) ?? 100,
   dataDirectory: 'Хранилище этого браузера',
   backups: [],
   version,
@@ -161,6 +161,7 @@ export async function activateDemo() {
     { name: 'Марка «Линия»', title: 'Каталог для магазина', amount: 14800000, stage: 3, task: 'Показать первый экран', day: 2 },
     { name: 'Кофейня «Двор»', title: 'Сайт и меню кофейни', amount: 5400000, stage: 0 },
     { name: 'Мастерская «Точка»', title: 'Портфолио мастерской', amount: 6900000, stage: 4 },
+    { name: 'Иллюстрации «Зерно»', title: 'Сайт иллюстратора', amount: 4800000, stage: 5 },
   ];
   for (const example of examples) {
     const client = await actions.saveClient({

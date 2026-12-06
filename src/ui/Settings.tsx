@@ -2,36 +2,23 @@ import { SelectControl } from '../components/ui/select';
 import { appApi, isDesktop } from '../platform';
 import { useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
   Database,
   Download,
   FolderLock,
   HardDrive,
-  Pencil,
-  Plus,
   RotateCcw,
-  Trash2,
   ShieldCheck,
   Type,
 } from 'lucide-react';
-import type { TextScale } from '../shared/types';
+import { textScales, type TextScale } from '../shared/types';
 import { useHub } from './hub';
 import { PageTitle } from './primitives';
 import { displayDate } from '../shared/domain';
 import { uiText } from '../shared/typography';
 export function Settings() {
-  const { data, settings, edit, execute, select, navigate, demo } = useHub();
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const [replacement, setReplacement] = useState('');
+  const { settings, execute, select, navigate, demo } = useHub();
   const [busy, setBusy] = useState(false);
   const [scaleBusy, setScaleBusy] = useState(false);
-  const active = data.stages.filter((s) => s.kind === 'active');
-  const reorder = (index: number, direction: number) => {
-    const ids = active.map((s) => s.id);
-    [ids[index], ids[index + direction]] = [ids[index + direction], ids[index]];
-    void execute(appApi.reorderStages(ids), 'Порядок этапов сохранён');
-  };
   const restore = async () => {
     setBusy(true);
     try {
@@ -52,13 +39,12 @@ export function Settings() {
         title="Настройки"
       />
       <div className="settings-grid">
-        <div>
           <section className="panel settings-panel appearance-panel">
             <div className="section-heading">
               <div>
                 <h2>
                   <Type size={19} />
-                  Текст и читаемость
+                  {uiText("Текст и читаемость")}
                 </h2>
               </div>
             </div>
@@ -78,21 +64,21 @@ export function Settings() {
                   }
                 }}
               >
-                <option value={100}>100% — исходный размер</option>
-                <option value={125}>125% — крупнее на 25%</option>
-                <option value={150}>150% — крупнее на 50%</option>
+                {textScales.map((scale) => <option key={scale} value={scale}>
+                  {uiText(scale === 100 ? '100% — исходный размер' : `${scale}% — крупнее на ${scale - 100}%`)}
+                </option>)}
               </SelectControl>
             </div>
             <p className="muted settings-description">
               {uiText('Размер текста сохраняется на этом устройстве')}
             </p>
           </section>
-          <section className="panel settings-panel" data-scroll-enter>
+          <section className="panel settings-panel data-panel" data-scroll-enter>
             <div className="section-heading">
               <div>
                 <h2>
                   <Database size={19} />
-                  Данные и резервные копии
+                  {uiText("Данные и резервные копии")}
                 </h2>
                 <p>{uiText('Хранятся исключительно на этом устройстве')}</p>
               </div>
@@ -141,7 +127,7 @@ export function Settings() {
               </button>
               {appApi.exportPreviousBackup && <button className="secondary" disabled={busy || demo}
                 onClick={() => void execute(appApi.exportPreviousBackup!(), 'Страховочная копия сохранена')}>
-                Скачать копию до восстановления
+                {uiText("Скачать копию до восстановления")}
               </button>}
             </div>
             {isDesktop && <div className="backup-list">
@@ -171,128 +157,6 @@ export function Settings() {
               {uiText('Локальные данные, валюта — рубли')}
             </p>
           </section>
-        </div>
-        <section className="panel settings-panel">
-          <div className="section-heading">
-            <div>
-              <h2>Воронка сделок</h2>
-              <p>{uiText('Настрой этапы под свой процесс')}</p>
-            </div>
-            <button
-              className="icon-button"
-              aria-label="Добавить этап"
-              onClick={() => edit({ kind: 'stage' })}
-            >
-              <Plus size={18} />
-            </button>
-          </div>
-          <div className="stage-settings">
-            {data.stages.map((stage) => {
-              const index = active.findIndex((s) => s.id === stage.id);
-              return (
-                <div key={stage.id} className="stage-setting">
-                  <div className="stage-setting-main">
-                    <span className={`stage-dot ${stage.kind}`} />
-                    <div>
-                      <strong>{stage.name}</strong>
-                      <small>
-                        {stage.kind === 'active'
-                          ? 'Активный этап'
-                          : stage.kind === 'won'
-                            ? 'Завершено · итоговый'
-                            : 'Отказ · итоговый'}
-                      </small>
-                    </div>
-                  </div>
-                  <div className="stage-controls">
-                    {stage.kind === 'active' && (
-                      <>
-                        <button
-                          className="icon-button compact"
-                          aria-label={`Поднять ${stage.name}`}
-                          disabled={index === 0}
-                          onClick={() => reorder(index, -1)}
-                        >
-                          <ArrowUp size={14} />
-                        </button>
-                        <button
-                          className="icon-button compact"
-                          aria-label={`Опустить ${stage.name}`}
-                          disabled={index === active.length - 1}
-                          onClick={() => reorder(index, 1)}
-                        >
-                          <ArrowDown size={14} />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      className="icon-button compact"
-                      aria-label={`Переименовать ${stage.name}`}
-                      onClick={() => edit({ kind: 'stage', id: stage.id })}
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    {stage.kind === 'active' && (
-                      <button
-                        className="icon-button compact"
-                        aria-label={`Удалить ${stage.name}`}
-                        disabled={active.length === 1}
-                        onClick={() => {
-                          setDeleting(stage.id);
-                          setReplacement('');
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                  {deleting === stage.id && (
-                    <div className="delete-stage">
-                      <p>Перенести связанные сделки в другой этап, затем удалить «{stage.name}»?</p>
-                      <SelectControl
-                        aria-label="Этап для переноса"
-                        value={replacement}
-                        onChange={(e) => setReplacement(e.target.value)}
-                      >
-                        <option value="">Выбери замену</option>
-                        {data.stages
-                          .filter((s) => s.id !== stage.id)
-                          .map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
-                      </SelectControl>
-                      <div>
-                        <button className="secondary" onClick={() => setDeleting(null)}>
-                          Отмена
-                        </button>
-                        <button
-                          className="primary"
-                          disabled={!replacement}
-                          onClick={async () => {
-                            if (
-                              await execute(
-                                appApi.deleteStage(stage.id, replacement),
-                                'Этап удалён, сделки перенесены',
-                              )
-                            )
-                              setDeleting(null);
-                          }}
-                        >
-                          Удалить этап
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <p className="form-hint">
-            {uiText('Итоговые этапы можно переименовать. Их смысл и расчёт показателей сохраняются.')}
-          </p>
-        </section>
       </div>
     </>
   );

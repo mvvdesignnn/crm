@@ -2,6 +2,7 @@ import { SelectControl } from '../components/ui/select';
 import type { Stage } from '../shared/types';
 import { money, parseMoney, remainingPayment } from '../shared/domain';
 import { Field } from './fields';
+import { StageLabel } from './StageLabel';
 import { uiText } from '../shared/typography';
 export type WorkValues = {
   stageId: string;
@@ -39,7 +40,7 @@ export function WorkFields({
         <SelectControl required {...field('stageId')}>
           {stages.map((stage) => (
             <option key={stage.id} value={stage.id}>
-              {stage.name}
+              <StageLabel stage={stage} />
             </option>
           ))}
         </SelectControl>
@@ -57,15 +58,15 @@ export function WorkFields({
       </Field>
       <p className="form-hint work-date-hint">
         {uiText(
-          'Фактическая дата. При завершении работы подставляется сегодняшний день; дату можно изменить.',
+          'Фактическая дата. При завершении работы подставляется сегодняшний день; дату можно изменить',
         )}
       </p>
       <div className="form-grid">
         <Field label="Бюджет, ₽">
-          <input inputMode="decimal" placeholder="Не указан" {...field('amount')} />
+          <input inputMode="decimal" placeholder={uiText("Не указан")} {...field('amount')} />
         </Field>
         <Field label="Аванс, ₽">
-          <input inputMode="decimal" placeholder="Не указан" {...field('advance')} />
+          <input inputMode="decimal" placeholder={uiText("Не указан")} {...field('advance')} />
         </Field>
       </div>
       <Field label="Остаток оплаты">
@@ -75,7 +76,7 @@ export function WorkFields({
           placeholder="Укажи бюджет"
         />
       </Field>
-      <p className="form-hint work-date-hint">Рассчитывается автоматически: бюджет минус аванс.</p>
+      <p className="form-hint work-date-hint">{uiText("Рассчитывается автоматически: бюджет минус аванс")}</p>
     </fieldset>
   );
 }

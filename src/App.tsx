@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  ArrowUpRight, BriefcaseBusiness, CalendarCheck, Check, CircleAlert, FileText, FlaskConical,
+  ArrowUpRight, BarChart3, BriefcaseBusiness, CalendarCheck, Check, CircleAlert, FileText, FlaskConical,
   ListTodo, Moon, Search, Settings2, Sun, Users, X,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
@@ -10,12 +10,14 @@ import type { Result, Settings, Snapshot } from './shared/types';
 import { metrics } from './shared/domain';
 import { HubContext, type Editor as EditorType, type Selection, type View } from './ui/hub';
 import { Overview } from './ui/Overview';
+import { Analytics } from './ui/Analytics';
 import { Clients, Deals, Notes, Tasks } from './ui/Lists';
 import { Editor } from './ui/Editor';
 import { Detail } from './ui/Detail';
 import { Settings as SettingsPage } from './ui/Settings';
 import { SearchResults } from './ui/SearchResults';
 import { useWorkspaceMotion } from './motion';
+import { uiText } from './shared/typography';
 
 const navigation = [
   { id: 'overview', label: 'Сегодня', icon: CalendarCheck },
@@ -23,6 +25,7 @@ const navigation = [
   { id: 'clients', label: 'Клиенты', icon: Users },
   { id: 'tasks', label: 'Задачи', icon: ListTodo },
   { id: 'notes', label: 'Заметки', icon: FileText },
+  { id: 'analytics', label: 'Аналитика', icon: BarChart3 },
   { id: 'settings', label: 'Настройки', icon: Settings2 },
 ] as const;
 
@@ -179,12 +182,12 @@ export default function App() {
     if (result.ok && result.value) void load();
     else if (!result.ok) setFeedback({ error: true, text: result.error });
   };
-  const pages = { overview: Overview, deals: Deals, clients: Clients, tasks: Tasks, notes: Notes, settings: SettingsPage, search: SearchResults };
+  const pages = { overview: Overview, deals: Deals, clients: Clients, tasks: Tasks, notes: Notes, analytics: Analytics, settings: SettingsPage, search: SearchResults };
   const Page = pages[view];
 
   return (
     <ErrorBoundary>
-      <a className="skip-link" href="#main-content">К содержимому</a>
+      <a className="skip-link" href="#main-content">{uiText("К содержимому")}</a>
       <div className="app-shell">
         <aside className="sidebar">
           <div className="brand">
@@ -194,7 +197,7 @@ export default function App() {
           <nav aria-label="Навигация CRM">
             {navigation.map((item) => (
               <Button key={item.id} kind="plain"
-                className={`nav-item ${activeSection === item.id ? 'active' : ''}`}
+                className={`nav-item ${item.id === 'settings' ? 'settings-link' : ''} ${activeSection === item.id ? 'active' : ''}`}
                 aria-label={item.label}
                 title={item.label}
                 aria-current={activeSection === item.id ? 'page' : undefined}
@@ -217,9 +220,13 @@ export default function App() {
         </aside>
         <div className="workspace">
           <header className="topbar">
+            <div className="topbar-path"><span>CRM</span><span aria-hidden="true">/</span>
+              <strong>{navigation.find((item) => item.id === activeSection)?.label ?? 'Поиск'}</strong>
+            </div>
+            <div className="topbar-tools">
             <label className="global-search">
               <Search size={17} />
-              <input ref={searchRef} aria-label="Поиск по CRM" placeholder="Поиск по CRM" value={search}
+              <input ref={searchRef} aria-label={uiText('Поиск по CRM')} placeholder={uiText('Поиск по CRM')} value={search}
                 onChange={(event) => { setSearch(event.target.value); navigate('search'); }}
                 onFocus={() => { if (search) navigate('search'); }}
                 onKeyDown={(event) => {
@@ -233,11 +240,12 @@ export default function App() {
               aria-label={theme === 'light' ? 'Включить тёмную тему' : 'Включить светлую тему'}>
               {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
             </Button>
+            </div>
           </header>
           <main id="main-content" className="content" tabIndex={-1} ref={content}>
             {demo && <div className="demo-banner">
               <span><FlaskConical size={16} /> Демонстрационные данные</span>
-              <button className="text-button" disabled={changingSpace} onClick={() => void switchWorkspace()}>Выйти из демо</button>
+              <button className="text-button" disabled={changingSpace} onClick={() => void switchWorkspace()}>{uiText("Выйти из демо")}</button>
             </div>}
             {!data ? (
               <div className="startup">
@@ -245,7 +253,7 @@ export default function App() {
                 {!loading && <>
                   <p>{feedback?.text}</p>
                   <Button onClick={() => void load()}>Повторить</Button>
-                  <Button kind="secondary" onClick={() => void restore()}>Восстановить из копии</Button>
+                  <Button kind="secondary" onClick={() => void restore()}>{uiText("Восстановить из копии")}</Button>
                 </>}
               </div>
             ) : (
@@ -269,7 +277,7 @@ export default function App() {
           <div className={`toast ${feedback.error ? 'error' : ''}`} role={feedback.error ? 'alert' : 'status'}
             data-closing={feedback.closing || undefined}>
             {feedback.error ? <CircleAlert size={18} /> : <Check size={18} />}
-            <span>{feedback.text}</span>
+            <span>{uiText(feedback.text)}</span>
             <button className="icon-button compact" aria-label="Закрыть сообщение" disabled={feedback.closing} onClick={dismissFeedback}>
               <X size={15} />
             </button>
@@ -286,7 +294,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
   render() {
     return this.state.error ? (
       <div className="startup">
-        <h1>Не удалось отобразить экран</h1>
+        <h1>{uiText("Не удалось отобразить экран")}</h1>
         <p>{this.state.error}</p>
         <Button onClick={() => location.reload()}>Перезагрузить интерфейс</Button>
       </div>

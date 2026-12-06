@@ -2,9 +2,9 @@ import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync } from 
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { TextScale } from '../src/shared/types';
+import { textScales, type TextScale } from '../src/shared/types';
 
-const textScaleSchema = z.union([z.literal(100), z.literal(125), z.literal(150)]);
+const textScaleSchema = z.literal(textScales);
 export function readTextScale(directory: string): TextScale {
   try {
     const value = JSON.parse(readFileSync(join(directory, 'appearance.json'), 'utf8'));

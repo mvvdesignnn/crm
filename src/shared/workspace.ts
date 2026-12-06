@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { localDate } from './domain';
+import { defaultStageColor, stageColors } from './stages';
+import { socialOptions, socialPlatforms, socialUrl } from './social';
+import { avatarDataPattern, maxAvatarLength } from './avatar';
 import type { AppApi, ClientInput, DealInput, NoteInput, Snapshot, Stage, StageInput, TaskInput } from './types';
 
 const idSchema = z.string().uuid();
@@ -11,10 +14,18 @@ const day = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(
     (v) => !Number.isNaN(Date.parse(v)) && new Date(`${v}T12:00:00Z`).toISOString().slice(0, 10) === v,
-    'Некорректная дата.',
+    'Некорректная дата',
   )
   .nullable();
 const moneySchema = z.number().int().min(0).max(99999999999999).nullable();
+const avatar = z.string().max(maxAvatarLength).regex(avatarDataPattern, 'Проверь формат аватарки').nullable();
+const socials = z.array(z.object({ platform: z.enum(socialPlatforms), value: text(2048) })).max(4)
+  .superRefine((links, context) => {
+    if (new Set(links.map((link) => link.platform)).size !== links.length)
+      context.addIssue({ code: 'custom', message: 'Укажи по одному контакту для каждой соцсети' });
+    for (const link of links) if (!socialUrl(link.platform, link.value))
+      context.addIssue({ code: 'custom', message: `Проверь контакт ${socialOptions[link.platform].label}` });
+  });
 const clientSchema = z
   .object({
     id: idSchema.optional(),
@@ -23,6 +34,8 @@ const clientSchema = z
     contact: text(240),
     phone: text(100),
     email: z.union([z.literal(''), z.email()]),
+    socials: socials.optional(),
+    avatar: avatar.optional(),
     tags: z.array(text(60).min(1)).max(30),
     niche: text(240).optional(),
     tagColors: z.record(text(60).min(1), z.string().regex(/^#[0-9a-f]{6}$/i)).optional(),
@@ -78,21 +91,26 @@ const dates = {
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };
+const stageColor = z.enum(stageColors).nullable();
 const stageSchema = z.object({
   id: idSchema,
   name,
   kind: z.enum(['active', 'won', 'lost']),
   position: z.number().int().nonnegative(),
-});
+  color: stageColor.optional(),
+}).transform(({ color, ...stage }) => ({
+  ...stage, color: color === undefined ? defaultStageColor(stage.kind) : color,
+}));
 const dataSchema = z.object({
   stages: z.array(stageSchema),
   clients: z.array(clientSchema.omit({ work: true }).extend({
-    ...dates, id: idSchema, niche: text(240), primaryDealId: optionalId, archived: z.boolean(),
+    ...dates, id: idSchema, niche: text(240), socials: socials.default([]), avatar: avatar.default(null),
+    primaryDealId: optionalId, archived: z.boolean(),
     tagColors: z.record(z.string(), z.string().regex(/^#[0-9a-f]{6}$/i)),
   })),
   deals: z.array(dealSchema.extend({
     ...dates, id: idSchema, completedAt: z.iso.datetime().nullable(), startDate: day,
-    finishedDate: day, advance: moneySchema, archived: z.boolean(),
+    finishedDate: day, lostDate: day.default(null), advance: moneySchema, archived: z.boolean(),
   })),
   tasks: z.array(taskSchema.extend({ ...dates, id: idSchema })),
   notes: z.array(noteSchema.extend({ ...dates, id: idSchema })),
@@ -100,7 +118,7 @@ const dataSchema = z.object({
     id: idSchema, dealId: idSchema, body: text(700), createdAt: dates.createdAt,
   })),
 });
-const backupSchema = z.object({ format: z.literal('hod-crm'), version: z.literal(1), data: dataSchema });
+const backupSchema = z.object({ format: z.literal('hod-crm'), version: z.union([z.literal(1), z.literal(2)]), data: dataSchema });
 export const maxBackupBytes = 32 * 1024 * 1024;
 const uuid = () => globalThis.crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -110,14 +128,15 @@ export function newWorkspace(): Snapshot {
   const stages = ['Обращение', 'Обсуждение', 'Предложение', 'В работе', 'Завершено', 'Отказ'];
   return {
     clients: [], deals: [], tasks: [], notes: [], activities: [],
-    stages: stages.map((name, position) => ({
-      id: uuid(), name, position, kind: position === 4 ? 'won' : position === 5 ? 'lost' : 'active',
-    })),
+    stages: stages.map((name, position) => {
+      const kind = position === 4 ? 'won' : position === 5 ? 'lost' : 'active';
+      return { id: uuid(), name, position, kind, color: defaultStageColor(kind) };
+    }),
   };
 }
 
 export function serializeWorkspace(data: Snapshot) {
-  const raw = JSON.stringify({ format: 'hod-crm', version: 1, data });
+  const raw = JSON.stringify({ format: 'hod-crm', version: 2, data });
   if (new TextEncoder().encode(raw).length > maxBackupBytes)
     throw new Error('Размер базы превышает 32 МБ');
   return raw;
@@ -147,6 +166,7 @@ export function parseWorkspace(raw: string): Snapshot {
         const stage = stages.get(deal.stageId);
         return !clients.has(deal.clientId) || !stage ||
           (stage.kind === 'won' ? !deal.finishedDate || !deal.completedAt : !!deal.finishedDate || !!deal.completedAt) ||
+          (stage.kind !== 'lost' && deal.lostDate !== null) ||
           (deal.advance ?? 0) > (deal.amount ?? 0) ||
           !!(deal.startDate && [deal.dueDate, deal.finishedDate].some((date) => date && date < deal.startDate!));
       }) ||
@@ -206,6 +226,7 @@ function saveDeal(data: Snapshot, raw: DealInput) {
   put(data.deals, {
     id, clientId: client.id, title: input.title, amount: input.amount, stageId: stage.id,
     dueDate: input.dueDate, startDate, advance, finishedDate,
+    lostDate: stage.kind === 'lost' ? (old?.stageId === stage.id ? old.lostDate : localDate()) : null,
     completedAt: finishedDate ? (old && old.finishedDate === finishedDate ? old.completedAt : atDay(finishedDate)) : null,
     archived: old?.archived ?? false, createdAt: old?.createdAt ?? timestamp, updatedAt: timestamp,
   });
@@ -229,6 +250,8 @@ function saveClient(data: Snapshot, raw: ClientInput) {
   const client = {
     ...input, id, tags, contact: input.type === 'company' ? input.contact : '',
     niche: input.niche ?? old?.niche ?? '', primaryDealId: work === null ? null : old?.primaryDealId ?? null,
+    socials: input.socials ?? old?.socials ?? [],
+    avatar: input.avatar === undefined ? old?.avatar ?? null : input.avatar,
     tagColors: Object.fromEntries(Object.entries(input.tagColors ?? old?.tagColors ?? {}).filter(([tag]) => tags.includes(tag))),
     createdAt: old?.createdAt ?? timestamp, updatedAt: timestamp, archived: old?.archived ?? false,
   };
@@ -275,14 +298,15 @@ function arrange(data: Snapshot, active: Stage[]) {
 }
 
 function saveStage(data: Snapshot, raw: StageInput) {
-  const input = z.object({ id: idSchema.optional(), name }).strict().parse(raw);
+  const input = z.object({ id: idSchema.optional(), name, color: stageColor.optional() }).strict().parse(raw);
   if (input.id) {
     const stage = find(data.stages, input.id);
     stage.name = input.name;
+    if (input.color !== undefined) stage.color = input.color;
     return stage.id;
   }
   const id = uuid();
-  arrange(data, [...data.stages.filter((stage) => stage.kind === 'active'), { id, name: input.name, kind: 'active', position: 0 }]);
+  arrange(data, [...data.stages.filter((stage) => stage.kind === 'active'), { id, name: input.name, kind: 'active', position: 0, color: input.color ?? null }]);
   return id;
 }
 
@@ -309,6 +333,7 @@ function deleteStage(data: Snapshot, id: string, replacement: string | null) {
         throw new Error('Дата старта в будущем. Выбери рабочий этап для переноса');
       deal.stageId = target.id;
       deal.finishedDate = target.kind === 'won' ? today : null;
+      deal.lostDate = target.kind === 'lost' ? today : null;
       deal.completedAt = deal.finishedDate ? atDay(deal.finishedDate) : null;
       deal.updatedAt = now();
       addActivity(data, deal.id, `${stage.name} → ${target.name} · этап удалён`);

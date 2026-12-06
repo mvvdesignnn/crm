@@ -50,7 +50,7 @@ export function parseMoney(value: string): number | null {
   if (!value.trim()) return null;
   const normalized = value.replace(/\s/g, '').replace(',', '.');
   if (!/^\d{1,12}(\.\d{1,2})?$/.test(normalized))
-    throw new Error('Укажите сумму от 0 до 999 999 999 999,99 ₽, не более двух знаков после запятой.');
+    throw new Error('Укажи сумму от 0 до 999 999 999 999,99 ₽. После запятой можно указать до двух знаков');
   const [whole, fraction = ''] = normalized.split('.');
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }

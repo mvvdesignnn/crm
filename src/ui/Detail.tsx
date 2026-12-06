@@ -17,6 +17,9 @@ import { uiText } from '../shared/typography';
 import { Empty, PageTitle, TaskRow } from './primitives';
 import { ClientWorkSummary } from './ClientWorkSummary';
 import { Tag } from './Tag';
+import { StageLabel } from './StageLabel';
+import { ClientSocialLinks } from './ClientSocials';
+import { ClientAvatar } from './ClientAvatar';
 export function Detail() {
   const { data, selection, select, edit, execute, navigate } = useHub();
   if (!selection) return null;
@@ -26,9 +29,9 @@ export function Detail() {
   if (!client && !deal)
     return (
       <Empty
-        title="Запись не найдена"
-        text="Возможно, данные были восстановлены из другой копии."
-        action="Вернуться к сводке"
+        title={uiText("Запись не найдена")}
+        text="Возможно, данные были восстановлены из другой копии"
+        action={uiText("Вернуться к сводке")}
         onAction={() => navigate('overview')}
       />
     );
@@ -44,11 +47,12 @@ export function Detail() {
     <>
       <button className="back-link" onClick={() => select(null)}>
         <ArrowLeft size={15} />
-        Назад к списку
+        {uiText("Назад к списку")}
       </button>
       <PageTitle
 
         title={client?.name ?? deal!.title}
+        leading={client && <ClientAvatar name={client.name} avatar={client.avatar} large />}
         description={
           client
             ? client.type === 'company'
@@ -67,7 +71,7 @@ export function Detail() {
             if (
               !archived &&
               !confirm(
-                'Переместить запись в архив? Связанные данные сохранятся и будут скрыты из обычных списков.',
+                'Переместить запись в архив? Связанные данные сохранятся и будут скрыты из обычных списков',
               )
             )
               return;
@@ -86,8 +90,8 @@ export function Detail() {
       {(archived || linkedArchived) && (
         <div className="notice">
           {linkedArchived
-            ? 'Клиент находится в архиве. Сначала восстанови его карточку.'
-            : 'Запись находится в архиве. Связанные данные сохранены.'}
+            ? 'Клиент находится в архиве. Сначала восстанови его карточку'
+            : 'Запись находится в архиве. Связанные данные сохранены'}
         </div>
       )}
       {client && <ClientWorkSummary client={client} />}
@@ -117,11 +121,11 @@ export function Detail() {
                   >
                     <span>
                       <strong>
-                        {d.title}
+                        {uiText(d.title)}
                         {d.archived ? ' · Архив' : ''}
                       </strong>
                       <small>
-                        {data.stages.find((s) => s.id === d.stageId)?.name}
+                        <StageLabel stage={data.stages.find((s) => s.id === d.stageId)} />
                         {d.id === client.primaryDealId ? ' · Основная' : ''}
                       </small>
                     </span>
@@ -132,7 +136,7 @@ export function Detail() {
                   </button>
                 ))
               ) : (
-                <Empty title="Пока без сделок" text="Первую договорённость можно добавить прямо отсюда." />
+                <Empty title={uiText("Пока без сделок")} text="Первую договорённость можно добавить прямо отсюда" />
               )}
             </section>
           )}
@@ -150,8 +154,8 @@ export function Detail() {
               tasks.map((t) => <TaskRow key={t.id} task={t} />)
             ) : (
               <Empty
-                title="Задачи ещё не записан"
-                text="Добавь задачу, чтобы вернуться к ней вовремя."
+                title={uiText("Задачи ещё не записан")}
+                text="Добавь задачу, чтобы вернуться к ней вовремя"
               />
             )}
           </section>
@@ -181,7 +185,7 @@ export function Detail() {
                 </button>
               ))
             ) : (
-              <Empty title="Здесь будет контекст" text="Сохрани договорённости и важные детали общения." />
+              <Empty title="Здесь будет контекст" text="Сохрани договорённости и важные детали общения" />
             )}
           </section>
         </div>
@@ -192,6 +196,10 @@ export function Detail() {
               <>
                 <Info label="Телефон" value={client.phone || 'Не указан'} icon={<Phone size={14} />} />
                 <Info label="Почта" value={client.email || 'Не указана'} icon={<Mail size={14} />} />
+                {client.socials.length > 0 && <div className="social-contact-block">
+                  <span>{uiText('Соцсети и мессенджеры')}</span>
+                  <ClientSocialLinks links={client.socials} details />
+                </div>}
                 {client.type === 'company' && (
                   <Info
                     label="Контактное лицо"
@@ -229,7 +237,7 @@ export function Detail() {
                   >
                     {data.stages.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.name}
+                        <StageLabel stage={s} />
                       </option>
                     ))}
                   </SelectControl>

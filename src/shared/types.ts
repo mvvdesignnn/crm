@@ -1,3 +1,6 @@
+import type { SocialLink } from './social';
+import type { StageColor } from './stages';
+
 export type Client = {
   id: string;
   name: string;
@@ -5,6 +8,8 @@ export type Client = {
   contact: string;
   phone: string;
   email: string;
+  socials: SocialLink[];
+  avatar: string | null;
   tags: string[];
   tagColors: Record<string, string>;
   niche: string;
@@ -13,7 +18,7 @@ export type Client = {
   createdAt: string;
   updatedAt: string;
 };
-export type Stage = { id: string; name: string; kind: 'active' | 'won' | 'lost'; position: number };
+export type Stage = { id: string; name: string; kind: 'active' | 'won' | 'lost'; position: number; color: StageColor | null };
 export type Deal = {
   id: string;
   clientId: string;
@@ -24,6 +29,7 @@ export type Deal = {
   completedAt: string | null;
   startDate: string | null;
   finishedDate: string | null;
+  lostDate: string | null;
   advance: number | null;
   archived: boolean;
   createdAt: string;
@@ -60,6 +66,8 @@ export type Snapshot = {
 export type ClientInput = Pick<Client, 'name' | 'type' | 'contact' | 'phone' | 'email' | 'tags'> & {
   id?: string;
   niche?: string;
+  socials?: SocialLink[];
+  avatar?: string | null;
   tagColors?: Record<string, string>;
   work?: ClientWorkInput | null;
 };
@@ -83,9 +91,10 @@ export type TaskInput = Pick<
   'title' | 'description' | 'dueDate' | 'completed' | 'clientId' | 'dealId'
 > & { id?: string };
 export type NoteInput = Pick<Note, 'body' | 'clientId' | 'dealId'> & { id?: string };
-export type StageInput = { id?: string; name: string };
+export type StageInput = { id?: string; name: string; color?: StageColor | null };
 export type BackupInfo = { name: string; createdAt: string; size: number };
-export type TextScale = 100 | 125 | 150;
+export const textScales = [100, 110, 125, 150] as const;
+export type TextScale = (typeof textScales)[number];
 export type Settings = {
   textScale: TextScale;
   dataDirectory: string;

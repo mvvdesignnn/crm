@@ -2,7 +2,9 @@ import { appApi } from '../platform';
 import type { ReactNode } from 'react';
 import { ArrowUpRight, Plus, SearchX, Check, CalendarClock } from 'lucide-react';
 import { useHub, clientLabel, dealLabel } from './hub';
-import type { Deal, Task } from '../shared/types';
+import type { Deal, Stage, Task } from '../shared/types';
+import { dealDragType } from '../shared/stages';
+import { StageLabel } from './StageLabel';
 import { displayDate, localDate, money, nextTaskStatus } from '../shared/domain';
 import { uiText } from '../shared/typography';
 export function Empty({
@@ -35,25 +37,29 @@ export function Empty({
 export function PageTitle({
   title,
   description,
+  leading,
   children,
 }: {
   title: string;
   description?: string;
+  leading?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="page-title">
       <div>
-        <h1>{uiText(title)}</h1>
         {description && <p>{uiText(description)}</p>}
+        <div className="page-title-heading">{leading}<h1>{uiText(title)}</h1></div>
       </div>
       {children && <div className="title-actions">{children}</div>}
     </div>
   );
 }
-export function DealCard({ deal, next, archived }: { deal: Deal; next?: Task; archived: boolean }) {
+export function DealCard({ deal, stage, next, archived, onDragEnd }: {
+  deal: Deal; stage: Stage; next?: Task; archived: boolean; onDragEnd: () => void;
+}) {
   const { data, select } = useHub();
-  const activeStage = data.stages.find((stage) => stage.id === deal.stageId)?.kind === 'active';
+  const activeStage = stage.kind === 'active';
   const status = nextTaskStatus(next);
   const label = status === 'missing' ? 'Без задачи' : status === 'overdue' ? 'Просрочено' :
     status === 'today' ? 'На сегодня' : displayDate(next?.dueDate ?? null);
@@ -62,13 +68,15 @@ export function DealCard({ deal, next, archived }: { deal: Deal; next?: Task; ar
       className="deal-card"
       draggable={!archived}
       onDragStart={(event) => {
-        event.dataTransfer.setData('text/plain', deal.id);
+        event.dataTransfer.setData(dealDragType, deal.id);
         event.dataTransfer.effectAllowed = 'move';
       }}
+      onDragEnd={onDragEnd}
       onClick={() => select({ kind: 'deal', id: deal.id })}
     >
       <span className="card-client">{uiText(clientLabel(data, deal.clientId))}</span>
       <strong>{uiText(deal.title)}</strong>
+      {stage.color && <StageLabel stage={stage} />}
       <span className="card-amount">{money(deal.amount)}</span>
       <span className="card-footer">
         {activeStage && !archived ? (
@@ -104,7 +112,7 @@ export function TaskRow({ task }: { task: Task }) {
           )
         }
       >
-        {task.completed && <Check size={13} />}
+        <span className="check-box" aria-hidden="true"><Check size={12} strokeWidth={2.2} /></span>
       </button>
       <button className="task-text" title={task.title} onClick={() => edit({ kind: 'task', id: task.id })}>
         <strong>{uiText(task.title)}</strong>

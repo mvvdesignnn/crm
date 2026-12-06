@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, BriefcaseBusiness, CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, ListTodo, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { Swiper as SwiperInstance } from 'swiper';
 import { Swiper, SwiperSlide } from 'swiper/react';
@@ -10,6 +10,7 @@ import { isVisibleTask, localDate, metrics, money, nextTasks } from '../shared/d
 import { countLabel, uiText } from '../shared/typography';
 import { clientLabel, useHub, visibleDeals } from './hub';
 import { PageTitle, TaskRow } from './primitives';
+import { StageLabel } from './StageLabel';
 
 export function Overview() {
   const { data, edit, navigate, select } = useHub();
@@ -40,15 +41,31 @@ export function Overview() {
           <Plus size={18} /> {data.clients.some((client) => !client.archived) ? 'Добавить сделку' : 'Добавить клиента'}
         </Button>
       </PageTitle>
+      <section className="focus-banner" aria-labelledby="focus-banner-title">
+        <div className="focus-banner-head">
+          <span><BriefcaseBusiness size={18} /> Сделки</span>
+          <Button kind="plain" className="icon-button focus-banner-open" aria-label="Открыть воронку"
+            onClick={() => navigate('deals')}><ArrowUpRight size={20} /></Button>
+        </div>
+        <div className="focus-banner-body">
+          <div>
+            <h2 id="focus-banner-title">{uiText('Сумма в работе')}</h2>
+            <strong className="focus-banner-amount">{money(stats.activeAmount)}</strong>
+          </div>
+          <dl className="focus-banner-metrics">
+            <div><dt>Активные сделки</dt><dd>{stats.activeCount}</dd></div>
+            <div><dt>{uiText('Завершено за месяц')}</dt><dd>{money(stats.wonAmount)}</dd></div>
+          </dl>
+        </div>
+      </section>
       <DailyMetrics items={[
-        ['Сумма в работе', money(stats.activeAmount)],
         ['Активные сделки', String(stats.activeCount)],
         ['Завершено за месяц', money(stats.wonAmount)],
       ]} />
       <div className="daily-grid">
         <section className="panel agenda">
           <div className="section-heading">
-            <h2>Задачи</h2>
+            <h2><ListTodo size={20} /> Задачи</h2>
             <button className="text-button" onClick={() => navigate('tasks')}>Все задачи <ArrowUpRight size={16} /></button>
           </div>
           {tasks.length ? (
@@ -71,20 +88,20 @@ export function Overview() {
         <div className="daily-side">
           <section className="panel funnel-panel">
             <div className="section-heading">
-              <h2>Воронка</h2>
+              <h2><BriefcaseBusiness size={20} /> Воронка</h2>
               <button className="text-button" onClick={() => navigate('deals')}>Все сделки <ArrowUpRight size={16} /></button>
             </div>
             <ul className="daily-funnel">
               {funnel.map((stage) => (
                 <li key={stage.id}>
-                  <span>{uiText(stage.name)}</span><strong>{stage.count}</strong>
+                  <StageLabel stage={stage} /><strong>{stage.count}</strong>
                   <div className="funnel-track" aria-hidden="true"><div style={{ width: `${100 * stage.count / max}%` }} /></div>
                 </li>
               ))}
             </ul>
           </section>
           {missing.length > 0 && <section className="panel attention-panel" data-scroll-enter>
-            <div className="section-heading"><h2>Сделки без задач <span className="count">{missing.length}</span></h2></div>
+            <div className="section-heading"><h2>{uiText("Сделки без задач")} <span className="count">{missing.length}</span></h2></div>
             {missing.slice(0, 3).map((deal) => (
               <button className="attention-row" key={deal.id} onClick={() => select({ kind: 'deal', id: deal.id })}>
                 <span><strong>{uiText(deal.title)}</strong><small>{uiText(clientLabel(data, deal.clientId))}</small></span>
@@ -109,9 +126,7 @@ function DailyMetrics({ items }: { items: [string, string][] }) {
   function sync(instance: SwiperInstance) {
     setEdges([instance.isBeginning, instance.isEnd]);
   }
-  if (!narrow) return <dl className="daily-metrics">
-    {items.map(([label, amount]) => <div key={label}><dt>{uiText(label)}</dt><dd>{amount}</dd></div>)}
-  </dl>;
+  if (!narrow) return null;
   return (
     <section className="metrics-swipe" aria-label="Сводка сделок" data-lenis-prevent>
       <div className="metrics-heading">
