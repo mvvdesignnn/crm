@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { ArrowUpRight, BarChart3, BriefcaseBusiness, ListChecks } from 'lucide-react';
+import { ArrowUpRight, BarChart3, BriefcaseBusiness, ChartColumn, List, ListChecks } from 'lucide-react';
 import { Segments } from '../components/ui/segments';
-import { crmAnalytics, type Period } from '../shared/analytics';
+import { crmAnalytics, outcomeBuckets, type DealOutcome, type Period } from '../shared/analytics';
 import { money, displayDate } from '../shared/domain';
 import { countLabel, uiText } from '../shared/typography';
 import { clientLabel, useHub } from './hub';
 import { Empty, PageTitle } from './primitives';
 import { StageLabel } from './StageLabel';
+import { OutcomeChart, outcomeRange } from './OutcomeChart';
 
 const periods = [7, 30, 90, 'all'] as const;
 
@@ -14,7 +15,11 @@ export function Analytics() {
   const { data, select, navigate } = useHub();
   const [period, setPeriod] = useState<Period>(30);
   const [stageId, setStageId] = useState<string | null>(null);
+  const [resultsView, setResultsView] = useState<'list' | 'chart'>('list');
+  const [bucketKey, setBucketKey] = useState<string | null>(null);
   const stats = crmAnalytics(data, period);
+  const buckets = resultsView === 'chart' ? outcomeBuckets(stats.results, period === 'all' ? undefined : stats) : [];
+  const selectedBucket = buckets.find(({ start, results }) => start === bucketKey && results.length);
   const activeStage = stats.funnel.find((row) => row.stage.id === stageId);
   const maxCount = Math.max(1, ...stats.funnel.map((row) => row.count));
   return <>
@@ -27,7 +32,7 @@ export function Analytics() {
         </div>
         <Segments label="Период результатов" value={String(period)}>
           {periods.map((item) => <button key={item} aria-pressed={period === item}
-            className={period === item ? 'selected' : ''} onClick={() => setPeriod(item)}>
+            className={period === item ? 'selected' : ''} onClick={() => { setPeriod(item); setBucketKey(null); }}>
             {item === 'all' ? 'Всё время' : countLabel(item, ['день', 'дня', 'дней'])}
           </button>)}
         </Segments>
@@ -82,23 +87,46 @@ export function Analytics() {
             <h2 id="result-list-title"><ListChecks size={20} /> Результаты сделок</h2>
             <p>{countLabel(stats.results.length, ['итоговая сделка', 'итоговые сделки', 'итоговых сделок'])}</p>
           </div>
-        </div>
-        {stats.results.length ? <ul>
-          {stats.results.map(({ deal, stage, date }) => <li key={deal.id}>
-            <button className="analytics-deal analytics-result-row" onClick={() => select({ kind: 'deal', id: deal.id })}>
-              <span className="analytics-result-main">
-                <strong>{uiText(deal.title)}</strong>
-                <span className="analytics-result-client">
-                  <small>{uiText(clientLabel(data, deal.clientId))}</small>
-                  <StageLabel stage={stage} />
-                </span>
-                <small>{date ? displayDate(date) : 'Без даты результата'}</small>
-              </span>
-              <strong className="analytics-result-amount">{money(deal.amount)}</strong>
+          <Segments label="Вид результатов сделок" value={resultsView} className="view-toggle">
+            <button type="button" title="Список" aria-label="Список" aria-pressed={resultsView === 'list'}
+              className={resultsView === 'list' ? 'selected' : ''} onClick={() => setResultsView('list')}>
+              <List size={17} />
             </button>
-          </li>)}
-        </ul> : <Empty title="Пока нет результатов" text={uiText("Заверши сделку или выбери другой период")} />}
+            <button type="button" title="Диаграмма" aria-label="Диаграмма" aria-pressed={resultsView === 'chart'}
+              className={resultsView === 'chart' ? 'selected' : ''} onClick={() => setResultsView('chart')}>
+              <ChartColumn size={17} />
+            </button>
+          </Segments>
+        </div>
+        {stats.results.length === 0 ? <Empty title="Пока нет результатов" text={uiText('Заверши сделку или выбери другой период')} />
+          : resultsView === 'list' ? <ResultList results={stats.results} /> : <>
+            <OutcomeChart buckets={buckets} selected={selectedBucket?.start ?? null}
+              onSelect={(key) => setBucketKey(selectedBucket?.start === key ? null : key)} />
+            {selectedBucket && <div className="outcome-selection">
+              <h3>{outcomeRange(selectedBucket.start, selectedBucket.end)}</h3>
+              <ResultList results={selectedBucket.results} />
+            </div>}
+          </>}
       </section>
     </div>
   </>;
+}
+
+function ResultList({ results }: { results: DealOutcome[] }) {
+  const { data, select } = useHub();
+  return <ul>
+    {results.map(({ deal, stage, date }) => <li key={deal.id}>
+      <button className="analytics-deal analytics-result-row" onClick={() => select({ kind: 'deal', id: deal.id })}>
+        <span className="analytics-result-main">
+          <strong>{uiText(deal.title)}</strong>
+          <span className="analytics-result-client">
+            <small>{uiText(clientLabel(data, deal.clientId))}</small>
+            <StageLabel stage={stage} />
+          </span>
+          <small>{date ? displayDate(date) : 'Без даты результата'}</small>
+        </span>
+        <strong className="analytics-result-amount">{money(deal.amount)}</strong>
+      </button>
+    </li>)}
+  </ul>;
 }

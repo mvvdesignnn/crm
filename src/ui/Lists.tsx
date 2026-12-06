@@ -1,7 +1,7 @@
 import { SelectControl } from '../components/ui/select';
 import { Segments } from '../components/ui/segments';
 import { appApi } from '../platform';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowUpRight,
   ChevronLeft,
@@ -146,19 +146,23 @@ export function Deals() {
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [manage, setManage] = useState(false);
   const board = useRef<HTMLDivElement>(null);
+  const boardPan = useRef<{ pointerId: number; x: number; offset: number } | null>(null);
   const [boardEdges, setBoardEdges] = useState({ previous: false, next: false });
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   useLayoutEffect(() => {
     const viewport = board.current;
-    if (!viewport) return;
+    const frame = viewport?.parentElement;
+    if (!viewport || !frame) return;
     const update = () => {
       const { scrollLeft, scrollWidth, clientWidth } = viewport;
-      const previous = scrollLeft > 2;
-      const next = scrollLeft + clientWidth < scrollWidth - 2;
+      const needsNavigation = scrollWidth > frame.clientWidth + 2;
+      const previous = needsNavigation && scrollLeft > 2;
+      const next = needsNavigation && scrollLeft + clientWidth < scrollWidth - 2;
       setBoardEdges((edges) => edges.previous === previous && edges.next === next ? edges : { previous, next });
     };
 
     const observer = new ResizeObserver(update);
+    observer.observe(frame);
     observer.observe(viewport);
     for (const column of viewport.children) observer.observe(column);
     viewport.addEventListener('scroll', update, { passive: true });
@@ -168,6 +172,32 @@ export function Deals() {
       viewport.removeEventListener('scroll', update);
     };
   }, [mode, stageFilter, data.stages]);
+
+  const hasBoardNavigation = boardEdges.previous || boardEdges.next;
+
+  function startBoardPan(event: PointerEvent<HTMLDivElement>) {
+    if (!hasBoardNavigation || event.pointerType !== 'mouse' || event.button !== 0) return;
+    if (!(event.target instanceof Element) || event.target.closest('button, a, [draggable="true"]')) return;
+
+    const viewport = event.currentTarget;
+    event.preventDefault();
+    viewport.scrollTo({ left: viewport.scrollLeft, behavior: 'instant' });
+    viewport.setPointerCapture(event.pointerId);
+    viewport.dataset.panning = '';
+    boardPan.current = { pointerId: event.pointerId, x: event.clientX, offset: viewport.scrollLeft };
+  }
+
+  function moveBoardPan(event: PointerEvent<HTMLDivElement>) {
+    const pan = boardPan.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    event.currentTarget.scrollLeft = pan.offset + pan.x - event.clientX;
+  }
+
+  function endBoardPan(event: PointerEvent<HTMLDivElement>) {
+    if (boardPan.current?.pointerId !== event.pointerId) return;
+    boardPan.current = null;
+    delete event.currentTarget.dataset.panning;
+  }
 
   function scrollBoard(direction: 'previous' | 'next') {
     const viewport = board.current;
@@ -261,96 +291,96 @@ export function Deals() {
           <input type="checkbox" checked={archive} onChange={(e) => setArchive(e.target.checked)} />
           Архив
         </label>
-        <div className="deal-view-controls">
-          {mode === 'board' && (boardEdges.previous || boardEdges.next) && (
-            <div className="board-navigation" role="group" aria-label="Прокрутка этапов">
-              <button type="button" className="icon-button" aria-label="Предыдущий этап" title="Предыдущий этап"
-                aria-controls="deals-board" aria-disabled={!boardEdges.previous} onClick={() => scrollBoard('previous')}>
-                <ChevronLeft size={18} />
-              </button>
-              <button type="button" className="icon-button" aria-label="Следующий этап" title="Следующий этап"
-                aria-controls="deals-board" aria-disabled={!boardEdges.next} onClick={() => scrollBoard('next')}>
-                <ChevronRight size={18} />
-              </button>
-            </div>
-          )}
-          <Segments value={mode} label="Вид сделок" className="view-toggle">
-            <button
-              aria-label="Доска"
-              aria-pressed={mode === 'board'}
-              className={mode === 'board' ? 'selected' : ''}
-              onClick={() => setMode('board')}
-            >
-              <Columns3 size={17} />
-            </button>
-            <button
-              aria-label="Таблица"
-              aria-pressed={mode === 'table'}
-              className={mode === 'table' ? 'selected' : ''}
-              onClick={() => setMode('table')}
-            >
-              <List size={17} />
-            </button>
-          </Segments>
-        </div>
+        <Segments value={mode} label="Вид сделок" className="view-toggle">
+          <button
+            aria-label="Доска"
+            aria-pressed={mode === 'board'}
+            className={mode === 'board' ? 'selected' : ''}
+            onClick={() => setMode('board')}
+          >
+            <Columns3 size={17} />
+          </button>
+          <button
+            aria-label="Таблица"
+            aria-pressed={mode === 'table'}
+            className={mode === 'table' ? 'selected' : ''}
+            onClick={() => setMode('table')}
+          >
+            <List size={17} />
+          </button>
+        </Segments>
       </div>
       {mode === 'board' ? (
-        <div className="board" ref={board} id="deals-board" tabIndex={0} role="region" aria-label="Этапы воронки">
-          {data.stages
-            .filter((s) => !stageFilter || s.id === stageFilter)
-            .map((stage) => {
-              const items = deals.filter((d) => d.stageId === stage.id);
-              return (
-                <section
-                  key={stage.id}
-                  className={`board-column ${dragOver === stage.id ? 'drag-over' : ''}`}
-                  data-drop={stageDrag.target?.id === stage.id ? stageDrag.target.side : undefined}
-                  onDragOver={(e) => {
-                    if (canReorder && e.dataTransfer.types.includes(stageDragType)) return stageDrag.over(e, stage.id);
-                    if (archive || !e.dataTransfer.types.includes(dealDragType)) return;
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    setDragOver(stage.id);
-                  }}
-                  onDragLeave={(e) => {
-                    stageDrag.leave(e);
-                    if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragOver(null);
-                  }}
-                  onDrop={(e) => {
-                    if (canReorder && e.dataTransfer.types.includes(stageDragType)) return stageDrag.drop(e, stage.id);
-                    e.preventDefault();
-                    setDragOver(null);
-                    const dealId = e.dataTransfer.getData(dealDragType);
-                    if (!archive && dealId)
-                      void execute(
-                        appApi.moveDeal(dealId, stage.id),
-                        'Этап сделки изменён',
-                      );
-                  }}
-                >
-                  <div className="column-heading">
-                    {canReorder && stage.kind === 'active' && <span className="stage-grip" draggable
-                      title={uiText('Перетащить этап')} onDragStart={(event) => stageDrag.start(event, stage.id)}
-                      onDragEnd={stageDrag.end}><GripVertical size={17} /></span>}
-                    <h2><button className="stage-label-button" title={uiText(`Изменить этап «${stage.name}»`)}
-                      onClick={() => edit({ kind: 'stage', id: stage.id })}><StageLabel stage={stage} /></button></h2>
-                    <span className="count">{items.length}</span>
-                    {!archive && <button className="icon-button compact stage-add" aria-label={`Добавить сделку на этап ${stage.name}`}
-                      onClick={() => create(stage.id)}><Plus size={16} /></button>}
-                  </div>
-                  <div className="column-total">
-                    {money(items.reduce((sum, d) => sum + (d.amount ?? 0), 0))}
-                  </div>
-                  <div className="column-cards">
-                    {items.map((deal) => (
-                      <DealCard key={deal.id} deal={deal} stage={stage} next={next.get(deal.id)} archived={archive}
-                        onDragEnd={() => setDragOver(null)} />
-                    ))}
-                    {!items.length && <div className="column-empty">Пока нет сделок</div>}
-                  </div>
-                </section>
-              );
-            })}
+        <div className="board-frame" data-navigation={hasBoardNavigation || undefined}>
+          {hasBoardNavigation && <>
+            <button type="button" className="icon-button board-step board-step-previous" aria-label="Предыдущий этап" title="Предыдущий этап"
+              aria-controls="deals-board" aria-disabled={!boardEdges.previous} onClick={() => scrollBoard('previous')}>
+              <ChevronLeft size={20} />
+            </button>
+            <button type="button" className="icon-button board-step board-step-next" aria-label="Следующий этап" title="Следующий этап"
+              aria-controls="deals-board" aria-disabled={!boardEdges.next} onClick={() => scrollBoard('next')}>
+              <ChevronRight size={20} />
+            </button>
+          </>}
+          <div className="board" ref={board} id="deals-board" tabIndex={0} role="region" aria-label="Этапы воронки"
+            onPointerDown={startBoardPan} onPointerMove={moveBoardPan} onPointerUp={endBoardPan}
+            onPointerCancel={endBoardPan} onLostPointerCapture={endBoardPan}>
+            {data.stages
+              .filter((s) => !stageFilter || s.id === stageFilter)
+              .map((stage) => {
+                const items = deals.filter((d) => d.stageId === stage.id);
+                return (
+                  <section
+                    key={stage.id}
+                    className={`board-column ${dragOver === stage.id ? 'drag-over' : ''}`}
+                    data-drop={stageDrag.target?.id === stage.id ? stageDrag.target.side : undefined}
+                    onDragOver={(e) => {
+                      if (canReorder && e.dataTransfer.types.includes(stageDragType)) return stageDrag.over(e, stage.id);
+                      if (archive || !e.dataTransfer.types.includes(dealDragType)) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      setDragOver(stage.id);
+                    }}
+                    onDragLeave={(e) => {
+                      stageDrag.leave(e);
+                      if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragOver(null);
+                    }}
+                    onDrop={(e) => {
+                      if (canReorder && e.dataTransfer.types.includes(stageDragType)) return stageDrag.drop(e, stage.id);
+                      e.preventDefault();
+                      setDragOver(null);
+                      const dealId = e.dataTransfer.getData(dealDragType);
+                      if (!archive && dealId)
+                        void execute(
+                          appApi.moveDeal(dealId, stage.id),
+                          'Этап сделки изменён',
+                        );
+                    }}
+                  >
+                    <div className="column-heading">
+                      {canReorder && stage.kind === 'active' && <span className="stage-grip" draggable
+                        title={uiText('Перетащить этап')} onDragStart={(event) => stageDrag.start(event, stage.id)}
+                        onDragEnd={stageDrag.end}><GripVertical size={17} /></span>}
+                      <h2><button className="stage-label-button" title={uiText(`Изменить этап «${stage.name}»`)}
+                        onClick={() => edit({ kind: 'stage', id: stage.id })}><StageLabel stage={stage} /></button></h2>
+                      <span className="count">{items.length}</span>
+                      {!archive && <button className="icon-button compact stage-add" aria-label={`Добавить сделку на этап ${stage.name}`}
+                        onClick={() => create(stage.id)}><Plus size={16} /></button>}
+                    </div>
+                    <div className="column-total">
+                      {money(items.reduce((sum, d) => sum + (d.amount ?? 0), 0))}
+                    </div>
+                    <div className="column-cards">
+                      {items.map((deal) => (
+                        <DealCard key={deal.id} deal={deal} stage={stage} next={next.get(deal.id)} archived={archive}
+                          onDragEnd={() => setDragOver(null)} />
+                      ))}
+                      {!items.length && <div className="column-empty">Пока нет сделок</div>}
+                    </div>
+                  </section>
+                );
+              })}
+          </div>
         </div>
       ) : (
         <div className="panel table-wrap">

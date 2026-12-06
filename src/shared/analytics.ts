@@ -35,3 +35,31 @@ export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {
     startKey, nowKey,
   };
 }
+
+export type DealOutcome = ReturnType<typeof crmAnalytics>['results'][number];
+const millisecondsPerDay = 86_400_000;
+const dateKey = (day: number) => new Date(day * millisecondsPerDay).toISOString().slice(0, 10);
+const dayNumber = (date: string) => Date.parse(date) / millisecondsPerDay;
+
+export function outcomeBuckets(results: DealOutcome[], range?: { startKey: string; nowKey: string }) {
+  const dated: { day: number; result: DealOutcome }[] = [];
+  const undated: DealOutcome[] = [];
+  for (const result of results) {
+    if (result.date) dated.push({ day: dayNumber(result.date), result });
+    else undated.push(result);
+  }
+  const first = range ? dayNumber(range.startKey) : dated.at(-1)?.day;
+  const last = range ? dayNumber(range.nowKey) : dated[0]?.day;
+  const start = first ?? 0;
+  const days = first !== undefined && last !== undefined ? last - first + 1 : 0;
+  const width = Math.max(1, Math.ceil(days / 5));
+  const buckets = Array.from({ length: Math.ceil(days / width) }, (_, index) => {
+    const from = start + index * width;
+    return { start: dateKey(from), end: dateKey(Math.min(start + days - 1, from + width - 1)), results: [] as DealOutcome[] };
+  });
+  for (const { day, result } of dated) {
+    const index = Math.floor((day - start) / width);
+    buckets[index]?.results.push(result);
+  }
+  return undated.length ? [...buckets, { start: '', end: '', results: undated }] : buckets;
+}

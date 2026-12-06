@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localDate, nextTasks } from '../src/shared/domain';
-import { crmAnalytics } from '../src/shared/analytics';
+import { crmAnalytics, outcomeBuckets } from '../src/shared/analytics';
 import { isSocialUrl, socialUrl } from '../src/shared/social';
 import { reorderStageIds } from '../src/shared/stages';
 import { newWorkspace, parseWorkspace, serializeWorkspace, workspaceCommands } from '../src/shared/workspace';
@@ -96,10 +96,16 @@ describe('CRM workspace', () => {
       title: 'Отказ', clientId, stageId: lost.id, amount: 10, dueDate: null,
     });
     await model.commands.archiveDeal(id, true);
-    expect(crmAnalytics(model.data, 7)).toMatchObject({ won: 1, lost: 1, winRate: 50, wonAmount: 1200000 });
+    const recent = crmAnalytics(model.data, 7);
+    expect(recent).toMatchObject({ won: 1, lost: 1, winRate: 50, wonAmount: 1200000 });
+    const buckets = outcomeBuckets(recent.results, recent);
+    expect(buckets[0].start).toBe(recent.startKey);
+    expect(buckets.at(-1)).toMatchObject({ end: recent.nowKey, results: recent.results });
     model.data.deals.find((deal) => deal.id === rejection)!.lostDate = null;
     expect(crmAnalytics(model.data, 7)).toMatchObject({ lost: 0, undated: 1 });
-    expect(crmAnalytics(model.data, 'all')).toMatchObject({ lost: 1, undated: 1, winRate: 50 });
+    const all = crmAnalytics(model.data, 'all');
+    expect(all).toMatchObject({ lost: 1, undated: 1, winRate: 50 });
+    expect(outcomeBuckets(all.results).at(-1)).toMatchObject({ start: '', end: '', results: [all.results.at(-1)] });
   });
 
   it('only opens official HTTPS contact links', () => {
