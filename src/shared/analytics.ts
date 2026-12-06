@@ -1,7 +1,8 @@
 import { localDate, nextTasks } from './domain';
 import type { Deal, Snapshot, Stage } from './types';
 
-export type Period = 7 | 30 | 90 | 'all';
+export type DateRange = { startKey: string; endKey: string };
+export type Period = 7 | 30 | 90 | 'all' | DateRange;
 export type DealOutcome = { deal: Deal; stage: Stage; date: string | null };
 const sum = (deals: Deal[]) => deals.reduce((total, deal) => total + (deal.amount ?? 0), 0);
 
@@ -10,14 +11,18 @@ export function outcomeMetrics(results: DealOutcome[]) {
   return { won: completed.length, lost: results.length - completed.length, wonAmount: sum(completed) };
 }
 
+export function periodRange(period: Period, now = new Date()): DateRange {
+  if (typeof period === 'object') return period;
+  const start = new Date(now);
+  if (period !== 'all') start.setDate(start.getDate() - period + 1);
+  return { startKey: localDate(start), endKey: localDate(now) };
+}
+
 export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {
   const stages = new Map(data.stages.map((stage) => [stage.id, stage]));
   const archivedClients = new Set(data.clients.filter((client) => client.archived).map((client) => client.id));
   const next = nextTasks(data);
-  const nowKey = localDate(now);
-  const start = new Date(now);
-  if (period !== 'all') start.setDate(start.getDate() - period + 1);
-  const startKey = localDate(start);
+  const range = periodRange(period, now);
   const visible = data.deals.filter((deal) => !deal.archived && !archivedClients.has(deal.clientId));
   const funnel = data.stages.filter((stage) => stage.kind === 'active').map((stage) => {
     const deals = visible.filter((deal) => deal.stageId === stage.id);
@@ -29,14 +34,14 @@ export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {
     if (!stage || stage.kind === 'active') return [];
     const date = stage.kind === 'won' ? deal.finishedDate : deal.lostDate;
     if (!date) undated++;
-    if (period !== 'all' && (!date || date < startKey || date > nowKey)) return [];
+    if (period !== 'all' && (!date || date < range.startKey || date > range.endKey)) return [];
     return [{ deal, stage, date }];
   }).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.deal.updatedAt.localeCompare(a.deal.updatedAt));
   const metrics = outcomeMetrics(results);
   return {
     funnel, results, ...metrics, undated,
     winRate: results.length ? Math.round(100 * metrics.won / results.length) : null,
-    startKey, nowKey,
+    range,
   };
 }
 
@@ -44,7 +49,7 @@ const millisecondsPerDay = 86_400_000;
 const dateKey = (day: number) => new Date(day * millisecondsPerDay).toISOString().slice(0, 10);
 const dayNumber = (date: string) => Date.parse(date) / millisecondsPerDay;
 
-export function outcomeBuckets(results: DealOutcome[], range?: { startKey: string; nowKey: string }) {
+export function outcomeBuckets(results: DealOutcome[], range?: DateRange) {
   const dated: { day: number; result: DealOutcome }[] = [];
   const undated: DealOutcome[] = [];
   for (const result of results) {
@@ -52,7 +57,7 @@ export function outcomeBuckets(results: DealOutcome[], range?: { startKey: strin
     else undated.push(result);
   }
   const first = range ? dayNumber(range.startKey) : dated.at(-1)?.day;
-  const last = range ? dayNumber(range.nowKey) : dated[0]?.day;
+  const last = range ? dayNumber(range.endKey) : dated[0]?.day;
   const start = first ?? 0;
   const days = first !== undefined && last !== undefined ? last - first + 1 : 0;
   const width = Math.max(1, Math.ceil(days / 5));

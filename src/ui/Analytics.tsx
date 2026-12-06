@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, BarChart3, BriefcaseBusiness, ChartColumn, List, ListChecks } from 'lucide-react';
 import { Segments } from '../components/ui/segments';
-import { crmAnalytics, outcomeBuckets, type DealOutcome, type Period } from '../shared/analytics';
+import { crmAnalytics, outcomeBuckets, periodRange, type DateRange, type DealOutcome, type Period } from '../shared/analytics';
 import { money, displayDate } from '../shared/domain';
 import { countLabel, uiText } from '../shared/typography';
 import { clientLabel, useHub } from './hub';
@@ -14,32 +14,44 @@ const periods = [7, 30, 90, 'all'] as const;
 export function Analytics() {
   const { data, select, navigate } = useHub();
   const [period, setPeriod] = useState<Period>(30);
+  const [customOpen, setCustomOpen] = useState(false);
   const [stageId, setStageId] = useState<string | null>(null);
   const [resultsView, setResultsView] = useState<'list' | 'chart'>('list');
   const [measure, setMeasure] = useState<OutcomeMeasure>('count');
   const [bucketKey, setBucketKey] = useState<string | null>(null);
   const stats = crmAnalytics(data, period);
   const buckets = resultsView === 'chart' && stats.results.length
-    ? outcomeBuckets(stats.results, period === 'all' ? undefined : stats) : [];
+    ? outcomeBuckets(stats.results, period === 'all' ? undefined : stats.range) : [];
   const selectedBucket = buckets.find(({ start }) => start === bucketKey);
   const selectedResults = selectedBucket?.results.filter(({ stage }) => measure === 'count' || stage.kind === 'won') ?? [];
   const activeStage = stats.funnel.find((row) => row.stage.id === stageId);
   const maxCount = Math.max(1, ...stats.funnel.map((row) => row.count));
+  const customSelected = typeof period === 'object';
+
+  function applyPeriod(value: Period) {
+    setPeriod(value);
+    setBucketKey(null);
+  }
+
   return <>
     <PageTitle title="Аналитика" />
     <section className="panel analytics-summary" aria-labelledby="outcome-title">
       <div className="section-heading">
         <div>
           <h2 id="outcome-title"><BarChart3 size={20} /> {uiText('Результаты за период')}</h2>
-          <p>{period === 'all' ? 'Все итоговые сделки, включая архивные' : `${displayDate(stats.startKey)} — ${displayDate(stats.nowKey)}`}</p>
+          <p aria-live="polite">{period === 'all' ? 'Все итоговые сделки, включая архивные' : outcomeRange(stats.range.startKey, stats.range.endKey)}</p>
         </div>
-        <Segments label="Период результатов" value={String(period)}>
-          {periods.map((item) => <button key={item} aria-pressed={period === item}
-            className={period === item ? 'selected' : ''} onClick={() => { setPeriod(item); setBucketKey(null); }}>
+        <Segments label="Период результатов" value={customSelected ? 'custom' : String(period)}>
+          {periods.map((item) => <button type="button" key={item} aria-pressed={period === item}
+            className={period === item ? 'selected' : ''} onClick={() => { applyPeriod(item); setCustomOpen(false); }}>
             {item === 'all' ? 'Всё время' : countLabel(item, ['день', 'дня', 'дней'])}
           </button>)}
+          <button type="button" className={customSelected ? 'selected' : ''} aria-pressed={customSelected}
+            aria-expanded={customOpen} aria-controls={customOpen ? 'analytics-period-form' : undefined}
+            onClick={() => setCustomOpen((open) => !open)}>Свой период</button>
         </Segments>
       </div>
+      {customOpen && <CustomPeriodForm initial={period === 'all' ? periodRange(30) : stats.range} onApply={applyPeriod} />}
       <dl className="analytics-metrics">
         <div><dt>{uiText('Сумма завершённых сделок')}</dt><dd>{money(stats.wonAmount)}</dd></div>
         <div><dt>Завершено</dt><dd>{stats.won}</dd></div>
@@ -111,6 +123,36 @@ export function Analytics() {
       </section>
     </div>
   </>;
+}
+
+function CustomPeriodForm({ initial, onApply }: { initial: DateRange; onApply: (value: DateRange) => void }) {
+  const [startKey, setStartKey] = useState(initial.startKey);
+  const [endKey, setEndKey] = useState(initial.endKey);
+  const [invalidOrder, setInvalidOrder] = useState(false);
+
+  return <form id="analytics-period-form" className="analytics-period-form" onSubmit={(event) => {
+    event.preventDefault();
+    if (startKey > endKey) {
+      setInvalidOrder(true);
+      return;
+    }
+    setInvalidOrder(false);
+    onApply({ startKey, endKey });
+  }}>
+    <label className="field">
+      <span>{uiText('Дата начала')}</span>
+      <input type="date" required min="0001-01-01" max="9999-12-31" value={startKey}
+        onChange={(event) => { setStartKey(event.target.value); setInvalidOrder(false); }} />
+    </label>
+    <label className="field">
+      <span>{uiText('Дата окончания')}</span>
+      <input type="date" required min="0001-01-01" max="9999-12-31" value={endKey}
+        aria-invalid={invalidOrder || undefined} aria-describedby={invalidOrder ? 'analytics-period-error' : undefined}
+        onChange={(event) => { setEndKey(event.target.value); setInvalidOrder(false); }} />
+    </label>
+    <button type="submit" className="secondary">Показать</button>
+    {invalidOrder && <p id="analytics-period-error" role="alert">{uiText('Дата окончания должна быть не раньше даты начала')}</p>}
+  </form>;
 }
 
 function ResultList({ results }: { results: DealOutcome[] }) {

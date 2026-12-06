@@ -98,14 +98,23 @@ describe('CRM workspace', () => {
     await model.commands.archiveDeal(id, true);
     const recent = crmAnalytics(model.data, 7);
     expect(recent).toMatchObject({ won: 1, lost: 1, winRate: 50, wonAmount: 1200000 });
-    const buckets = outcomeBuckets(recent.results, recent);
-    expect(buckets[0].start).toBe(recent.startKey);
-    expect(buckets.at(-1)).toMatchObject({ end: recent.nowKey, results: recent.results });
+    const buckets = outcomeBuckets(recent.results, recent.range);
+    expect(buckets[0].start).toBe(recent.range.startKey);
+    expect(buckets.at(-1)).toMatchObject({ end: recent.range.endKey, results: recent.results });
     model.data.deals.find((deal) => deal.id === rejection)!.lostDate = null;
     expect(crmAnalytics(model.data, 7)).toMatchObject({ lost: 0, undated: 1 });
     const all = crmAnalytics(model.data, 'all');
     expect(all).toMatchObject({ lost: 1, undated: 1, winRate: 50 });
     expect(outcomeBuckets(all.results).at(-1)).toMatchObject({ start: '', end: '', results: [all.results.at(-1)] });
+
+    model.data.deals.find((deal) => deal.id === id)!.finishedDate = '2024-02-29';
+    model.data.deals.find((deal) => deal.id === rejection)!.lostDate = '2024-03-02';
+    const custom = crmAnalytics(model.data, { startKey: '2024-02-29', endKey: '2024-03-02' });
+    expect(custom).toMatchObject({ won: 1, lost: 1, wonAmount: 1200000 });
+    expect(outcomeBuckets(custom.results, custom.range).map(({ results }) => results.length)).toEqual([1, 0, 1]);
+    const singleDay = crmAnalytics(model.data, { startKey: '2024-02-29', endKey: '2024-02-29' });
+    expect(singleDay).toMatchObject({ won: 1, lost: 0, wonAmount: 1200000 });
+    expect(outcomeBuckets(singleDay.results, singleDay.range)).toHaveLength(1);
   });
 
   it('only opens official HTTPS contact links', () => {

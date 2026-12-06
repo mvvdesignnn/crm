@@ -2,6 +2,7 @@ import { _electron as electron, chromium, expect, test, type Page } from '@playw
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { localDate } from '../../src/shared/domain';
 
 const browserUrl = 'http://127.0.0.1:4191/';
 const demoTitle = /Редизайн сайта студии/;
@@ -157,9 +158,8 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await expect(outcome).toBeVisible();
     await expect(outcome.locator('.analytics-result-client .stage-label')).toHaveText('Завершено');
     await expect(outcome.locator('.analytics-result-amount')).toHaveText(/69\s000\s₽/);
-    await expect.poll(() => page.locator('.analytics-grid > .panel').evaluateAll((panels) =>
-      panels[0].getBoundingClientRect().height - panels[1].getBoundingClientRect().height,
-    )).toBe(0);
+    const pipeline = page.getByRole('region', { name: 'Воронка сейчас' });
+    const pipelineHeight = (await pipeline.boundingBox())!.height;
     await page.screenshot({ path: info.outputPath('analytics-light.png') });
     await page.getByRole('button', { name: 'Диаграмма', exact: true }).click();
     const chart = page.getByRole('group', { name: 'Диаграмма результатов сделок' });
@@ -168,6 +168,8 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await column.click();
     await expect(column).toHaveAttribute('aria-pressed', 'true');
     await expect(outcome).toBeVisible();
+    await expect(pipeline).toHaveCSS('align-self', 'start');
+    await expect.poll(async () => (await pipeline.boundingBox())!.height).toBe(pipelineHeight);
     await chart.getByRole('button', { name: 'Сумма', exact: true }).click();
     await expect(column).toHaveAttribute('aria-label', /Выручка по\s+завершённым сделкам: 69\s000\s₽/);
     await expect(column).toHaveAttribute('aria-pressed', 'true');
@@ -179,6 +181,34 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await page.getByRole('button', { name: '7 дней', exact: true }).click();
     await expect(chart.locator('.outcome-column[aria-pressed="true"]')).toHaveCount(0);
     await expect(outcome).toHaveCount(0);
+    const custom = page.getByRole('button', { name: 'Свой период', exact: true });
+    await custom.click();
+    const startDate = page.getByLabel('Дата начала');
+    const endDate = page.getByLabel('Дата окончания');
+    const applyDates = page.getByRole('button', { name: 'Показать', exact: true });
+    const today = localDate();
+    await startDate.fill(today);
+    await endDate.fill('2000-01-01');
+    await applyDates.click();
+    await expect(page.getByRole('alert')).toHaveText(/Дата окончания должна быть не\s+раньше даты начала/);
+    await expect(custom).toHaveAttribute('aria-pressed', 'false');
+    await endDate.fill(today);
+    await applyDates.click();
+    await expect(custom).toHaveAttribute('aria-pressed', 'true');
+    await expect(chart.locator('.outcome-column')).toHaveCount(1);
+    await chart.getByRole('button', { name: 'Сумма', exact: true }).click();
+    await expect(chart.locator('.outcome-column')).toHaveAttribute('aria-label', /69\s000\s₽/);
+    await page.screenshot({ path: info.outputPath('analytics-custom-period.png') });
+    const originalViewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await page.setViewportSize(originalViewport);
+    await startDate.fill('2000-01-01');
+    await endDate.fill('2000-01-01');
+    await applyDates.click();
+    await expect(page.getByText('Пока нет результатов')).toBeVisible();
+    await page.getByRole('button', { name: '7 дней', exact: true }).click();
+    await expect(startDate).toHaveCount(0);
     await page.getByRole('button', { name: 'Список', exact: true }).click();
     const funnelStage = page.locator('.analytics-stage-row').first();
     await funnelStage.click();
