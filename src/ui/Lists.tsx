@@ -1,3 +1,5 @@
+import { SelectControl } from '../components/ui/select';
+import { Segments } from '../components/ui/segments';
 import { appApi } from '../platform';
 import { useState } from 'react';
 import {
@@ -38,14 +40,14 @@ export function Clients() {
       </PageTitle>
       <div className="toolbar">
         <LocalSearch value={query} onChange={setQuery} placeholder="Найти клиента…" />
-        <div className="tabs">
+        <Segments value={archived} label="Статус клиентов">
           <button aria-pressed={!archived} className={!archived ? 'selected' : ''} onClick={() => setArchived(false)}>
             Активные
           </button>
           <button aria-pressed={archived} className={archived ? 'selected' : ''} onClick={() => setArchived(true)}>
             Архив
           </button>
-        </div>
+        </Segments>
         <span className="muted">{countLabel(clients.length, ['запись', 'записи', 'записей'])}</span>
       </div>
       <div className="panel table-wrap">
@@ -171,15 +173,15 @@ export function Deals() {
       </PageTitle>
       <div className="toolbar wrap">
         <LocalSearch value={query} onChange={setQuery} placeholder="Поиск по сделкам…" />
-        <select aria-label="Фильтр клиентов" value={client} onChange={(e) => setClient(e.target.value)}>
+        <SelectControl aria-label="Фильтр клиентов" value={client} onChange={(e) => setClient(e.target.value)}>
           <option value="">Все клиенты</option>
           {data.clients.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>
           ))}
-        </select>
-        <select
+        </SelectControl>
+        <SelectControl
           aria-label="Фильтр этапов"
           value={stageFilter}
           onChange={(e) => setStageFilter(e.target.value)}
@@ -190,25 +192,25 @@ export function Deals() {
               {s.name}
             </option>
           ))}
-        </select>
-        <select aria-label="Следующий шаг" value={taskFilter} disabled={archive} onChange={(e) => setTaskFilter(e.target.value)}>
+        </SelectControl>
+        <SelectControl aria-label="Следующий шаг" value={taskFilter} disabled={archive} onChange={(e) => setTaskFilter(e.target.value)}>
           <option value="">Все задачи</option>
           <option value="missing">Без задач</option>
           <option value="overdue">Просрочено</option>
           <option value="today">На сегодня</option>
           <option value="scheduled">Запланировано</option>
-        </select>
-        <select aria-label="Сортировка сделок" value={sort} onChange={(e) => setSort(e.target.value)}>
+        </SelectControl>
+        <SelectControl aria-label="Сортировка сделок" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="next">По ближайшей задаче</option>
           <option value="updated">По изменению</option>
           <option value="amount">По сумме ↓</option>
           <option value="due">По сроку ↑</option>
-        </select>
+        </SelectControl>
         <label className="inline-check">
           <input type="checkbox" checked={archive} onChange={(e) => setArchive(e.target.checked)} />
           Архив
         </label>
-        <div className="tabs view-toggle">
+        <Segments value={mode} label="Вид сделок" className="view-toggle">
           <button
             aria-label="Доска"
             aria-pressed={mode === 'board'}
@@ -225,7 +227,7 @@ export function Deals() {
           >
             <List size={17} />
           </button>
-        </div>
+        </Segments>
       </div>
       {mode === 'board' ? (
         <>
@@ -357,7 +359,7 @@ export function Tasks() {
         </button>
       </PageTitle>
       <div className="toolbar">
-        <div className="tabs">
+        <Segments value={tab} label="Период задач">
           {[
             ['all', 'Все'],
             ['today', 'Сегодня'],
@@ -368,7 +370,7 @@ export function Tasks() {
               {label}
             </button>
           ))}
-        </div>
+        </Segments>
         <LocalSearch value={query} onChange={setQuery} placeholder="Найти задачу…" />
       </div>
       <div className="panel task-list">

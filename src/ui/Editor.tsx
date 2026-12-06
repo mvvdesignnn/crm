@@ -1,5 +1,7 @@
+import { SelectControl } from '../components/ui/select';
 import { appApi } from '../platform';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Dialog } from '@base-ui/react/dialog';
 import { X, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useHub, formRecord, type Editor as EditorType } from './hub';
 import { localDate, parseMoney } from '../shared/domain';
@@ -49,32 +51,27 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
   const [values, setValues] = useState(initial);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(true);
+  const [origin] = useState(() => document.activeElement as HTMLElement | null);
+  const dialog = useRef<HTMLDivElement>(null);
   const dirty = JSON.stringify(values) !== baseline;
   const close = () => {
-    if (!busy && (!dirty || window.confirm('Закрыть форму без сохранения изменений?'))) edit(null);
+    if (!busy && (!dirty || window.confirm('Закрыть форму без сохранения изменений?'))) setOpen(false);
   };
-  useEffect(() => {
-    const element = dialog.current!;
-    const origin = document.activeElement as HTMLElement | null;
-    element.showModal();
-    const firstField = element.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
-      'input, textarea, select',
+  function initialFocus() {
+    const firstField = dialog.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      'form input:not([type="hidden"]):not([aria-hidden="true"]), form textarea',
     );
-    firstField?.focus();
     if (firstField instanceof HTMLInputElement && firstField.type === 'text' && firstField.value) {
-      firstField.select();
+      firstField.setSelectionRange(0, firstField.value.length);
       firstField.scrollLeft = 0;
     }
     if (firstField instanceof HTMLTextAreaElement) {
       firstField.setSelectionRange(0, 0);
       firstField.scrollTop = 0;
     }
-    return () => {
-      element.close();
-      origin?.focus({ preventScroll: true });
-    };
-  }, []);
+    return firstField ?? true;
+  }
   useEffect(() => {
     if (!dirty) return;
     const before = (event: BeforeUnloadEvent) => {
@@ -199,7 +196,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
         setError(result.error);
         return;
       }
-      if (await execute(Promise.resolve(result), 'Изменения сохранены')) edit(null);
+      if (await execute(Promise.resolve(result), 'Изменения сохранены')) setOpen(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось сохранить изменения.');
     } finally {
@@ -224,31 +221,26 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
       dealId: data.deals.find((d) => d.id === v.dealId)?.clientId === value || !value ? v.dealId : '',
     }));
   return (
-    <dialog
-      ref={dialog}
-      className="editor-dialog"
-      aria-labelledby="editor-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-    >
+    <Dialog.Root open={open} disablePointerDismissal onOpenChange={(next) => { if (!next) close(); }}
+      onOpenChangeComplete={(next) => { if (!next) edit(null); }}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="editor-backdrop" />
+        <Dialog.Popup ref={dialog} className="editor-dialog" initialFocus={initialFocus} finalFocus={() => origin}>
       <div className="dialog-heading">
         <div>
-          <h2 id="editor-title">{labels[target.kind][id ? 1 : 0]}</h2>
+          <Dialog.Title>{labels[target.kind][id ? 1 : 0]}</Dialog.Title>
         </div>
-        <button
+        <Dialog.Close
           type="button"
           className="icon-button"
           aria-label="Закрыть форму"
           disabled={busy}
-          onClick={close}
         >
           <X size={20} />
-        </button>
+        </Dialog.Close>
       </div>
       <form onSubmit={submit}>
-        <div className="dialog-body">
+        <div className="dialog-body" data-lenis-prevent>
           <fieldset disabled={busy}>
             {target.kind === 'client' && (
               <>
@@ -256,10 +248,10 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                   <input required maxLength={240} {...field('name')} />
                 </Field>
                 <Field label="Тип клиента">
-                  <select {...field('type')}>
+                  <SelectControl {...field('type')}>
                     <option value="person">Частное лицо</option>
                     <option value="company">Компания</option>
-                  </select>
+                  </SelectControl>
                 </Field>
                 {values.type === 'company' && (
                   <Field label="Контактное лицо">
@@ -334,7 +326,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                 </Field>
                 {target.id && (
                   <Field label="Основная сделка">
-                    <select
+                    <SelectControl
                       disabled={archivedClient}
                       value={values.workDealId}
                       onChange={(event) => chooseWork(event.target.value)}
@@ -351,7 +343,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                             {d.title}
                           </option>
                         ))}
-                    </select>
+                    </SelectControl>
                   </Field>
                 )}
                 <p className="form-hint">
@@ -379,7 +371,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                   <input required maxLength={240} {...field('title')} />
                 </Field>
                 <Field label="Клиент">
-                  <select
+                  <SelectControl
                     required
                     disabled={
                       !!target.id && data.clients.some((client) => client.primaryDealId === target.id)
@@ -392,7 +384,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                         {c.name}
                       </option>
                     ))}
-                  </select>
+                  </SelectControl>
                 </Field>
                 {!clients.length && (
                   <div className="form-hint">
@@ -456,17 +448,17 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
             {(target.kind === 'task' || target.kind === 'note') && (
               <div className="form-grid">
                 <Field label="Клиент">
-                  <select value={values.clientId} onChange={(e) => selectClient(e.target.value)}>
+                  <SelectControl value={values.clientId} onChange={(e) => selectClient(e.target.value)}>
                     <option value="">Без клиента</option>
                     {clients.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
                     ))}
-                  </select>
+                  </SelectControl>
                 </Field>
                 <Field label="Сделка">
-                  <select
+                  <SelectControl
                     value={values.dealId}
                     onChange={(e) => {
                       const dealId = e.target.value;
@@ -485,7 +477,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                         {d.title}
                       </option>
                     ))}
-                  </select>
+                  </SelectControl>
                 </Field>
               </div>
             )}
@@ -510,9 +502,10 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
               <button type="button" className="text-button delete-record" disabled={busy} onClick={async () => {
                 if (!window.confirm(target.kind === 'task' ? 'Удалить задачу?' : 'Удалить заметку?')) return;
                 setBusy(true);
-                const action = target.kind === 'task' ? appApi.deleteTask(id) : appApi.deleteNote(id);
-                if (await execute(action, target.kind === 'task' ? 'Задача удалена' : 'Заметка удалена')) edit(null);
-                else setBusy(false);
+                const result = await (target.kind === 'task' ? appApi.deleteTask(id) : appApi.deleteNote(id));
+                if (!result.ok) setError(result.error);
+                else if (await execute(Promise.resolve(result), target.kind === 'task' ? 'Задача удалена' : 'Заметка удалена')) setOpen(false);
+                setBusy(false);
               }}><Trash2 size={16} /> Удалить</button>
             )}
           </div>
@@ -524,6 +517,8 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
           </button>
         </div>
       </form>
-    </dialog>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -1,4 +1,5 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowUpRight, BriefcaseBusiness, CalendarCheck, Check, CircleAlert, FileText, FlaskConical,
   ListTodo, Moon, Search, Settings2, Sun, Users, X,
@@ -14,6 +15,7 @@ import { Editor } from './ui/Editor';
 import { Detail } from './ui/Detail';
 import { Settings as SettingsPage } from './ui/Settings';
 import { SearchResults } from './ui/SearchResults';
+import { useWorkspaceMotion } from './motion';
 
 const navigation = [
   { id: 'overview', label: 'Сегодня', icon: CalendarCheck },
@@ -44,12 +46,18 @@ export default function App() {
   const [theme, setTheme] = useState(initialTheme);
   const [demo, setDemo] = useState(false);
   const [changingSpace, setChangingSpace] = useState(false);
-  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string; closing?: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const searchRef = useRef<HTMLInputElement>(null);
   const listOrigin = useRef<HTMLElement | null>(null);
   const listScroll = useRef(0);
   const selection = trail.at(-1) ?? null;
+  const content = useRef<HTMLElement>(null);
+  const themeTransition = useRef<ViewTransition | null>(null);
+  const reduced = useWorkspaceMotion(content, `${view}:${selection?.id ?? ''}:${demo}:${!!data}`);
+  const dismissFeedback = useCallback(() => {
+    setFeedback((previous) => reduced || !previous ? null : { ...previous, closing: true });
+  }, [reduced]);
 
   const refresh = useCallback(async () => {
     const source = appApi;
@@ -93,10 +101,10 @@ export default function App() {
     return () => document.removeEventListener('keydown', handle);
   }, [editor]);
   useEffect(() => {
-    if (!feedback || feedback.error) return;
-    const timer = setTimeout(() => setFeedback(null), 4200);
+    if (!feedback || (feedback.error && !feedback.closing)) return;
+    const timer = feedback.closing ? setTimeout(() => setFeedback(null), 185) : setTimeout(dismissFeedback, 4200);
     return () => clearTimeout(timer);
-  }, [feedback]);
+  }, [feedback, dismissFeedback]);
 
   function navigate(next: View) {
     if (next !== view || selection) window.scrollTo(0, 0);
@@ -152,10 +160,15 @@ export default function App() {
 
   function switchTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
-    const apply = () => { document.documentElement.dataset.theme = next; setTheme(next); };
-    if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-      document.startViewTransition(apply);
-    else apply();
+    const apply = () => {
+      document.documentElement.dataset.theme = next;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'dark' ? '#000000' : '#f2f0ed');
+      setTheme(next);
+    };
+    if (document.startViewTransition && !reduced) {
+      themeTransition.current?.skipTransition();
+      themeTransition.current = document.startViewTransition(() => flushSync(apply));
+    } else apply();
     try { localStorage.setItem('crm.theme', next); } catch { /* Theme still applies for this session. */ }
   }
 
@@ -221,7 +234,7 @@ export default function App() {
               {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
             </Button>
           </header>
-          <main id="main-content" className="content" tabIndex={-1}>
+          <main id="main-content" className="content" tabIndex={-1} ref={content}>
             {demo && <div className="demo-banner">
               <span><FlaskConical size={16} /> Демонстрационные данные</span>
               <button className="text-button" disabled={changingSpace} onClick={() => void switchWorkspace()}>Выйти из демо</button>
@@ -245,18 +258,19 @@ export default function App() {
                     </button>
                   </div>
                 )}
-                <div hidden={!!selection}><Page key={view} /></div>
-                {selection && <Detail key={selection.id} />}
+                <div className="view-panel" key={view} hidden={!!selection}><Page /></div>
+                {selection && <div className="view-panel" key={selection.id}><Detail /></div>}
                 {editor && <Editor key={JSON.stringify(editor)} target={editor} />}
               </HubContext.Provider>
             )}
           </main>
         </div>
         {feedback && data && (
-          <div className={`toast ${feedback.error ? 'error' : ''}`} role={feedback.error ? 'alert' : 'status'}>
+          <div className={`toast ${feedback.error ? 'error' : ''}`} role={feedback.error ? 'alert' : 'status'}
+            data-closing={feedback.closing || undefined}>
             {feedback.error ? <CircleAlert size={18} /> : <Check size={18} />}
             <span>{feedback.text}</span>
-            <button className="icon-button compact" aria-label="Закрыть сообщение" onClick={() => setFeedback(null)}>
+            <button className="icon-button compact" aria-label="Закрыть сообщение" disabled={feedback.closing} onClick={dismissFeedback}>
               <X size={15} />
             </button>
           </div>

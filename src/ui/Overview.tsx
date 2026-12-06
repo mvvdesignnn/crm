@@ -1,5 +1,11 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarCheck, CalendarPlus, Plus } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { Swiper as SwiperInstance } from 'swiper';
+import { Swiper, SwiperSlide } from 'swiper/react';
+import { A11y } from 'swiper/modules';
+import 'swiper/css';
 import { Button } from '../components/ui/button';
+import { useMediaQuery } from '../motion';
 import { isVisibleTask, localDate, metrics, money, nextTasks } from '../shared/domain';
 import { countLabel, uiText } from '../shared/typography';
 import { clientLabel, useHub, visibleDeals } from './hub';
@@ -34,11 +40,11 @@ export function Overview() {
           <Plus size={18} /> {data.clients.some((client) => !client.archived) ? 'Добавить сделку' : 'Добавить клиента'}
         </Button>
       </PageTitle>
-      <dl className="daily-metrics">
-        <div><dt>Сумма в работе</dt><dd>{money(stats.activeAmount)}</dd></div>
-        <div><dt>Активные сделки</dt><dd>{stats.activeCount}</dd></div>
-        <div><dt>{uiText('Завершено за месяц')}</dt><dd>{money(stats.wonAmount)}</dd></div>
-      </dl>
+      <DailyMetrics items={[
+        ['Сумма в работе', money(stats.activeAmount)],
+        ['Активные сделки', String(stats.activeCount)],
+        ['Завершено за месяц', money(stats.wonAmount)],
+      ]} />
       <div className="daily-grid">
         <section className="panel agenda">
           <div className="section-heading">
@@ -77,7 +83,7 @@ export function Overview() {
               ))}
             </ul>
           </section>
-          {missing.length > 0 && <section className="panel attention-panel">
+          {missing.length > 0 && <section className="panel attention-panel" data-scroll-enter>
             <div className="section-heading"><h2>Сделки без задач <span className="count">{missing.length}</span></h2></div>
             {missing.slice(0, 3).map((deal) => (
               <button className="attention-row" key={deal.id} onClick={() => select({ kind: 'deal', id: deal.id })}>
@@ -92,5 +98,41 @@ export function Overview() {
         </div>
       </div>
     </>
+  );
+}
+
+function DailyMetrics({ items }: { items: [string, string][] }) {
+  const narrow = useMediaQuery('(max-width: 650px)');
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const slider = useRef<SwiperInstance | null>(null);
+  const [edges, setEdges] = useState([true, false]);
+  function sync(instance: SwiperInstance) {
+    setEdges([instance.isBeginning, instance.isEnd]);
+  }
+  if (!narrow) return <dl className="daily-metrics">
+    {items.map(([label, amount]) => <div key={label}><dt>{uiText(label)}</dt><dd>{amount}</dd></div>)}
+  </dl>;
+  return (
+    <section className="metrics-swipe" aria-label="Сводка сделок" data-lenis-prevent>
+      <div className="metrics-heading">
+        <h2>Сводка сделок</h2>
+        <div>
+          <Button kind="plain" className="icon-button" disabled={edges[0]} aria-label="Предыдущий показатель"
+            onClick={() => slider.current?.slidePrev()}><ChevronLeft size={18} /></Button>
+          <Button kind="plain" className="icon-button" disabled={edges[1]} aria-label="Следующий показатель"
+            onClick={() => slider.current?.slideNext()}><ChevronRight size={18} /></Button>
+        </div>
+      </div>
+      <Swiper modules={[A11y]} speed={reduced ? 0 : 360} slidesPerView={1.18} spaceBetween={12}
+        onSwiper={(instance) => { slider.current = instance; sync(instance); }}
+        onSlideChange={sync} onReachBeginning={sync} onReachEnd={sync}
+        onResize={(instance) => requestAnimationFrame(() => { if (!instance.destroyed) sync(instance); })}>
+        {items.map(([label, amount]) => (
+          <SwiperSlide key={label}>
+            <dl className="daily-metrics"><div><dt>{uiText(label)}</dt><dd>{amount}</dd></div></dl>
+          </SwiperSlide>
+        ))}
+      </Swiper>
+    </section>
   );
 }

@@ -1,4 +1,5 @@
 import { ZodError } from 'zod';
+import { version } from '../package.json';
 import { localDate } from './shared/domain';
 import type { AppApi, Result, Snapshot, TextScale } from './shared/types';
 import { maxBackupBytes, newWorkspace, parseWorkspace, serializeWorkspace, workspaceCommands } from './shared/workspace';
@@ -89,7 +90,7 @@ const browserSettings = () => ({
     ? Number(localStorage.getItem('hod-crm.text-scale')) : 100) as TextScale,
   dataDirectory: 'Хранилище этого браузера',
   backups: [],
-  version: '0.1.0',
+  version,
   backupWarning: null,
 });
 

@@ -1,3 +1,4 @@
+import { SelectControl } from '../components/ui/select';
 import type { Stage } from '../shared/types';
 import { money, parseMoney, remainingPayment } from '../shared/domain';
 import { Field } from './fields';
@@ -35,13 +36,13 @@ export function WorkFields({
   return (
     <fieldset className="work-fields" disabled={disabled}>
       <Field label="Статус работы">
-        <select required {...field('stageId')}>
+        <SelectControl required {...field('stageId')}>
           {stages.map((stage) => (
             <option key={stage.id} value={stage.id}>
               {stage.name}
             </option>
           ))}
-        </select>
+        </SelectControl>
       </Field>
       <div className="form-grid">
         <Field label="Старт">

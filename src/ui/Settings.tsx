@@ -1,3 +1,4 @@
+import { SelectControl } from '../components/ui/select';
 import { appApi, isDesktop } from '../platform';
 import { useState } from 'react';
 import {
@@ -63,7 +64,7 @@ export function Settings() {
             </div>
             <div className="field text-scale-field">
               <label htmlFor="text-scale">Масштаб текста</label>
-              <select
+              <SelectControl
                 id="text-scale"
                 value={settings?.textScale ?? 100}
                 disabled={!settings || scaleBusy}
@@ -80,13 +81,13 @@ export function Settings() {
                 <option value={100}>100% — исходный размер</option>
                 <option value={125}>125% — крупнее на 25%</option>
                 <option value={150}>150% — крупнее на 50%</option>
-              </select>
+              </SelectControl>
             </div>
             <p className="muted settings-description">
               {uiText('Размер текста сохраняется на этом устройстве')}
             </p>
           </section>
-          <section className="panel settings-panel">
+          <section className="panel settings-panel" data-scroll-enter>
             <div className="section-heading">
               <div>
                 <h2>
@@ -162,9 +163,9 @@ export function Settings() {
               )}
             </div>}
           </section>
-          <section className="panel settings-panel about">
+          <section className="panel settings-panel about" data-scroll-enter>
             <h2>
-              CRM<span className="tag">v{settings?.version ?? '0.1.0'}</span>
+              CRM{settings && <span className="tag">v{settings.version}</span>}
             </h2>
             <p className="muted">
               {uiText('Локальные данные, валюта — рубли')}
@@ -248,7 +249,7 @@ export function Settings() {
                   {deleting === stage.id && (
                     <div className="delete-stage">
                       <p>Перенести связанные сделки в другой этап, затем удалить «{stage.name}»?</p>
-                      <select
+                      <SelectControl
                         aria-label="Этап для переноса"
                         value={replacement}
                         onChange={(e) => setReplacement(e.target.value)}
@@ -261,7 +262,7 @@ export function Settings() {
                               {s.name}
                             </option>
                           ))}
-                      </select>
+                      </SelectControl>
                       <div>
                         <button className="secondary" onClick={() => setDeleting(null)}>
                           Отмена

@@ -1,3 +1,4 @@
+import { SelectControl } from '../components/ui/select';
 import { appApi } from '../platform';
 import {
   ArrowLeft,
@@ -218,7 +219,7 @@ export function Detail() {
                 />
                 <label className="field">
                   <span>Этап</span>
-                  <select
+                  <SelectControl
                     aria-label="Этап сделки"
                     disabled={!!archived || !!linkedArchived}
                     value={deal!.stageId}
@@ -231,7 +232,7 @@ export function Detail() {
                         {s.name}
                       </option>
                     ))}
-                  </select>
+                  </SelectControl>
                 </label>
                 <Info label="Старт" value={deal!.startDate ? displayDate(deal!.startDate) : 'Не указан'} />
                 <Info label="Дедлайн" value={displayDate(deal!.dueDate)} />

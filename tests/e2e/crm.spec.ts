@@ -7,6 +7,10 @@ const browserUrl = 'http://127.0.0.1:4191/';
 const demoTitle = /Редизайн сайта студии/;
 const firstClient = 'Клиент для проверки';
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Навигация CRM' });
+async function choose(page: Page, field: string, option: string) {
+  await page.getByRole('combobox', { name: field }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
 
 async function addClient(page: Page, name: string) {
   await page.getByRole('button', { name: 'Добавить клиента', exact: true }).click();
@@ -61,12 +65,14 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await page.screenshot({ path: info.outputPath('desktop-light.png') });
     await nav(page).getByRole('button', { name: 'Сделки' }).click();
     await expect(page.locator('.deal-card').filter({ hasText: demoTitle })).toBeVisible();
-    await page.getByLabel('Следующий шаг').selectOption('missing');
+    await expect(page.getByRole('combobox', { name: 'Следующий шаг' })).toHaveCSS('font-size', '16px');
+    await expect(page.getByRole('heading', { name: 'Обращение', exact: true })).toHaveCSS('font-size', '18px');
+    await choose(page, 'Следующий шаг', 'Без задач');
     await expect(page.locator('.deal-card')).toHaveCount(1);
-    await page.getByLabel('Следующий шаг').selectOption('');
+    await choose(page, 'Следующий шаг', 'Все задачи');
     const demoDeal = page.locator('.deal-card').filter({ hasText: demoTitle });
     await demoDeal.click();
-    await page.getByLabel('Этап сделки').selectOption({ label: 'В работе' });
+    await choose(page, 'Этап сделки', 'В работе');
     await expect(page.getByText(/Обсуждение → В работе/)).toBeVisible();
     await page.getByRole('button', { name: 'Назад к списку' }).click();
     await page.getByRole('button', { name: 'Выйти из демо' }).click();
@@ -113,14 +119,30 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
         if (await toggle.isVisible()) await toggle.click();
         for (const route of ['Сегодня', 'Сделки', 'Клиенты', 'Задачи', 'Заметки', 'Настройки']) {
           await nav(page).getByRole('button', { name: route }).click();
-          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth), `${route}, ${width}px`).toBe(width);
+          if (route === 'Клиенты') await expect(page.getByRole('columnheader', { name: 'Клиент', exact: true })).toHaveCSS('font-size', '14px');
+          if (route === 'Задачи') await expect(page.getByRole('button', { name: 'Просроченные', exact: true })).toHaveCSS('font-size', '16px');
         }
       }
     }
+    await nav(page).getByRole('button', { name: 'Настройки' }).click();
+    await choose(page, 'Масштаб текста', '150% — крупнее на 50%');
+    await expect(page.getByRole('heading', { name: 'Текст и читаемость' })).toBeVisible();
+    for (const route of ['Сегодня', 'Сделки', 'Клиенты', 'Задачи', 'Заметки', 'Настройки']) {
+      await nav(page).getByRole('button', { name: route }).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${route}, 320px, масштаб 150%`).toBe(320);
+    }
+    await choose(page, 'Масштаб текста', '100% — исходный размер');
     await page.setViewportSize({ width: 390, height: 850 });
     await nav(page).getByRole('button', { name: 'Сегодня' }).click();
+    const nextMetric = page.getByRole('button', { name: 'Следующий показатель' });
+    await nextMetric.click();
+    await expect(page.getByRole('button', { name: 'Предыдущий показатель' })).toBeEnabled();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.getByRole('button', { name: 'Добавить задачу' }).click();
     await expect(page.getByLabel('Название задачи')).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCSS('transition-duration', '0.34s, 0.34s');
+    await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
     await page.screenshot({ path: info.outputPath('mobile-dialog.png') });
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
