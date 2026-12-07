@@ -837,13 +837,16 @@ tbody tr:hover {
   background: var(--field);
   border: 0;
   border-radius: 16px;
-  padding: 16px;
+  padding: 16px 18px;
   width: 100%;
   cursor: grab;
 }
 .deal-card:hover { background: color-mix(in srgb, var(--field) 90%, var(--ink)); }
-.deal-card-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.deal-card-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.deal-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .card-client {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--text-label);
   color: var(--muted);
   line-height: 1.35;
@@ -874,6 +877,8 @@ tbody tr:hover {
   border-top: 1px solid var(--line);
 }
 .card-footer > svg { flex: none; }
+.deal-card .card-footer { line-height: 1.35; }
+.deal-card .next-status > svg { flex: none; }
 .column-empty {
   color: var(--muted);
   border: 1px dashed var(--line);

@@ -144,9 +144,13 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await choose(page, 'Фильтр этапов', 'Завершено');
     await expect(nextStage).toHaveCount(0);
     const closedCard = board.locator('.deal-card').filter({ hasText: 'Портфолио мастерской' });
-    await expect(closedCard.locator('.deal-card-summary .stage-label')).toHaveText('Завершено');
+    await expect(closedCard.locator('.deal-card-meta .stage-label')).toHaveText('Завершено');
+    await expect(closedCard.locator('.deal-card-meta')).toHaveCSS('flex-wrap', 'wrap');
     await page.getByRole('button', { name: 'Включить тёмную тему' }).click();
+    const boardViewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 850 });
     await closedCard.screenshot({ path: info.outputPath('closed-card-dark.png') });
+    await page.setViewportSize(boardViewport);
     await page.getByRole('button', { name: 'Включить светлую тему' }).click();
     await choose(page, 'Фильтр этапов', 'Все этапы');
     await choose(page, 'Следующий шаг', 'Без задач');
