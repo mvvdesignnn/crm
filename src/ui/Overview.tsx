@@ -9,7 +9,7 @@ import { useMediaQuery } from '../motion';
 import { isVisibleTask, localDate, metrics, money, nextTasks } from '../shared/domain';
 import { countLabel, uiText } from '../shared/typography';
 import { clientLabel, useHub, visibleDeals } from './hub';
-import { PageTitle, TaskRow } from './primitives';
+import { Empty, PageTitle, TaskRow } from './primitives';
 import { StageLabel } from './StageLabel';
 
 export function Overview() {
@@ -17,7 +17,7 @@ export function Overview() {
   const stats = metrics(data);
   const stages = data.stages.filter((stage) => stage.kind === 'active');
   const stageIds = new Set(stages.map((stage) => stage.id));
-  const deals = visibleDeals(data).filter((deal) => stageIds.has(deal.stageId));
+  const deals = visibleDeals(data).filter((deal) => deal.stageId === null || stageIds.has(deal.stageId));
   const today = localDate();
   const linked = nextTasks(data);
   const missing = deals.filter((deal) => !linked.has(deal.id));
@@ -50,7 +50,7 @@ export function Overview() {
         <div className="focus-banner-body">
           <div>
             <h2 id="focus-banner-title">{uiText('Сумма в работе')}</h2>
-            <strong className="focus-banner-amount">{money(stats.activeAmount)}</strong>
+            <strong className="focus-banner-amount">{money(stats.outstandingAmount)}</strong>
           </div>
           <dl className="focus-banner-metrics">
             <div><dt>Активные сделки</dt><dd>{stats.activeCount}</dd></div>
@@ -90,14 +90,14 @@ export function Overview() {
             <h2><BriefcaseBusiness size={20} /> Воронка</h2>
             <button className="text-button" onClick={() => navigate('deals')}>Все сделки <ArrowUpRight size={16} /></button>
           </div>
-          <ul className="daily-funnel">
+          {funnel.length ? <ul className="daily-funnel">
             {funnel.map((stage) => (
               <li key={stage.id}>
                 <StageLabel stage={stage} /><strong>{stage.count}</strong>
                 <div className="funnel-track" aria-hidden="true"><div style={{ width: `${100 * stage.count / max}%` }} /></div>
               </li>
             ))}
-          </ul>
+          </ul> : <Empty title="Пока нет рабочих этапов" text={uiText('Добавь этап в разделе «Сделки»')} />}
         </section>
         {missing.length > 0 && <section className="panel attention-panel" data-scroll-enter>
           <div className="section-heading"><h2>{uiText("Сделки без задач")} <span className="count">{missing.length}</span></h2></div>

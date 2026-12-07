@@ -30,6 +30,7 @@ export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {
   });
   let undated = 0;
   const results = data.deals.flatMap((deal) => {
+    if (deal.stageId === null) return [];
     const stage = stages.get(deal.stageId);
     if (!stage || stage.kind === 'active') return [];
     const date = stage.kind === 'won' ? deal.finishedDate : deal.lostDate;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localDate, nextTasks } from '../src/shared/domain';
+import { localDate, metrics, nextTasks } from '../src/shared/domain';
 import { crmAnalytics, outcomeBuckets } from '../src/shared/analytics';
 import { isSocialUrl, socialUrl } from '../src/shared/social';
 import { reorderStageIds } from '../src/shared/stages';
@@ -57,13 +57,13 @@ describe('CRM workspace', () => {
     const raw = JSON.parse(serializeWorkspace(model.data));
     raw.data.clients = [];
     expect(() => parseWorkspace(JSON.stringify(raw))).toThrow('связи');
-    raw.version = 3;
+    raw.version = 4;
     expect(() => parseWorkspace(JSON.stringify(raw))).toThrow('версию');
   });
 
-  it('loads version 1 without added fields and keeps stage settings and contacts in version 2', async () => {
+  it('reads legacy copies and keeps stage settings and contacts in new copies', async () => {
     const model = fixture();
-    const clientId = await model.commands.saveClient(model.client);
+    const clientId = await model.commands.saveClient({ ...model.client, tags: ['Дизайн', 'Лендинг', 'Серый'] });
     const legacy = JSON.parse(serializeWorkspace(model.data));
     legacy.version = 1;
     for (const stage of legacy.data.stages) delete stage.color;
@@ -71,11 +71,17 @@ describe('CRM workspace', () => {
     delete legacy.data.clients[0].avatar;
     delete legacy.data.clients[0].socials;
     expect(parseWorkspace(JSON.stringify(legacy)).clients[0]).toMatchObject({ avatar: null, socials: [] });
+    legacy.version = 2;
+    legacy.data.clients[0].tagColors = { Дизайн: '#007bff', Лендинг: '#00ff00', Серый: '#a0a0a0' };
+    const migrated = parseWorkspace(JSON.stringify(legacy));
+    expect(migrated.deals[0].stageId).toBe(model.client.work.stageId);
+    expect(migrated.clients[0].tagColors).toEqual({ Дизайн: 'blue', Лендинг: 'green' });
     const stageId = await model.commands.saveStage({ name: 'Пауза', color: 'yellow' });
     const order = model.data.stages.filter((stage) => stage.kind === 'active').map((stage) => stage.id);
     await model.commands.reorderStages(reorderStageIds(order, stageId, order[0], 'before'));
     await model.commands.saveClient({
       ...model.client, id: clientId, work: undefined,
+      tags: ['Дизайн'], tagColors: { Дизайн: 'violet' },
       avatar: 'data:image/png;base64,AAAA',
       socials: [{ platform: 'telegram', value: '@form_studio' }],
     });
@@ -83,6 +89,44 @@ describe('CRM workspace', () => {
     expect(updated.stages[0]).toMatchObject({ name: 'Пауза', color: 'yellow' });
     expect(updated.clients[0].socials).toEqual([{ platform: 'telegram', value: '@form_studio' }]);
     expect(updated.clients[0].avatar).toBe('data:image/png;base64,AAAA');
+    expect(updated.clients[0].tagColors).toEqual({ Дизайн: 'violet' });
+  });
+
+  it('deletes working stages without deleting or closing their deals', async () => {
+    const model = fixture();
+    const clientId = await model.commands.saveClient(model.client);
+    const dealId = model.data.deals[0].id;
+    const stageId = model.client.work.stageId;
+    const archivedId = await model.commands.saveDeal({ clientId, title: 'Архивная сделка', amount: 300, dueDate: null, stageId });
+    await model.commands.archiveDeal(archivedId, true);
+    const taskId = await model.commands.saveTask({ title: 'Связаться', description: '', clientId, dealId, dueDate: null, completed: false });
+    for (const stage of model.data.stages.filter(({ kind }) => kind === 'active')) await model.commands.deleteStage(stage.id);
+
+    const saved = parseWorkspace(serializeWorkspace(model.data));
+    expect(saved.stages.map(({ kind }) => kind)).toEqual(['won', 'lost']);
+    expect(saved.clients[0].primaryDealId).toBe(dealId);
+    expect(saved.deals.find(({ id }) => id === dealId)).toMatchObject({ stageId: null, finishedDate: null, lostDate: null, amount: 1200000 });
+    expect(saved.deals.find(({ id }) => id === archivedId)).toMatchObject({ stageId: null, archived: true });
+    expect(nextTasks(saved).get(dealId)?.id).toBe(taskId);
+    expect(metrics(saved)).toMatchObject({ activeCount: 1, outstandingAmount: 950000 });
+    expect(crmAnalytics(saved, 'all').results).toEqual([]);
+    expect(saved.activities.find((event) => event.dealId === dealId)?.body).toContain('Обращение → Без этапа');
+
+    const nextStage = await model.commands.saveStage({ name: 'Новый этап' });
+    await model.commands.moveDeal(dealId, nextStage);
+    expect(model.data.deals.find(({ id }) => id === dealId)?.stageId).toBe(nextStage);
+  });
+
+  it('counts only outstanding payments on open deals', async () => {
+    const model = fixture();
+    const clientId = await model.commands.saveClient({ ...model.client, work: { ...model.client.work, budget: 7000000, advance: 7000000 } });
+    expect(metrics(model.data)).toMatchObject({ activeCount: 1, outstandingAmount: 0 });
+    const stageId = model.data.stages[0].id;
+    await model.commands.saveDeal({ clientId, title: 'Частичная оплата', stageId, amount: 3000000, advance: 1000000, dueDate: null });
+    const unpaid = await model.commands.saveDeal({ clientId, title: 'Без аванса', stageId, amount: 500000, dueDate: null });
+    expect(metrics(model.data)).toMatchObject({ activeCount: 3, outstandingAmount: 2500000 });
+    await model.commands.moveDeal(unpaid, model.data.stages.find(({ kind }) => kind === 'won')!.id);
+    expect(metrics(model.data)).toMatchObject({ activeCount: 2, outstandingAmount: 2000000, wonAmount: 500000 });
   });
 
   it('counts outcomes by result date and retains archived results in analytics', async () => {

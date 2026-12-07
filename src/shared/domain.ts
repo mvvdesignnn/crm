@@ -29,7 +29,7 @@ export function metrics(data: Snapshot, now = new Date()) {
   const visible = data.deals.filter(
     (d) => !d.archived && !data.clients.find((c) => c.id === d.clientId)?.archived,
   );
-  const active = visible.filter((d) => data.stages.find((s) => s.id === d.stageId)?.kind === 'active');
+  const active = visible.filter((d) => d.stageId === null || data.stages.find((s) => s.id === d.stageId)?.kind === 'active');
   const month = localDate(now).slice(0, 7);
   const won = visible.filter(
     (d) =>
@@ -39,7 +39,7 @@ export function metrics(data: Snapshot, now = new Date()) {
   );
   return {
     activeCount: active.length,
-    activeAmount: active.reduce((sum, d) => sum + (d.amount ?? 0), 0),
+    outstandingAmount: active.reduce((sum, deal) => sum + (remainingPayment(deal.amount, deal.advance) ?? 0), 0),
     wonAmount: won.reduce((sum, d) => sum + (d.amount ?? 0), 0),
     overdue: data.tasks.filter(
       (t) => isVisibleTask(t, data) && !t.completed && t.dueDate && t.dueDate < localDate(now),

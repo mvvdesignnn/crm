@@ -37,7 +37,8 @@ export function WorkFields({
   return (
     <fieldset className="work-fields" disabled={disabled}>
       <Field label="Статус работы">
-        <SelectControl required {...field('stageId')}>
+        <SelectControl {...field('stageId')}>
+          <option value=""><StageLabel stage={null} /></option>
           {stages.map((stage) => (
             <option key={stage.id} value={stage.id}>
               <StageLabel stage={stage} />

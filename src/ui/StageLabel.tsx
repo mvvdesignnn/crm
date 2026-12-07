@@ -1,13 +1,13 @@
-import { stageColorLabels, stageColors, type StageColor } from '../shared/stages';
+import { stageColorLabel, stagePalette, unassignedStageName, type StageColor } from '../shared/stages';
 import type { Stage } from '../shared/types';
 import { uiText } from '../shared/typography';
 
-export function StageLabel({ stage }: { stage?: Stage }) {
-  if (!stage) return <span className="muted">{uiText("Не выбран")}</span>;
-  const name = uiText(stage.name);
-  return <span className="stage-label" data-stage-color={stage.color ?? 'neutral'} title={stage.name}>
+export function StageLabel({ stage }: { stage?: Stage | null }) {
+  if (stage === undefined) return <span className="muted">{uiText('Не выбран')}</span>;
+  const name = stage?.name ?? unassignedStageName;
+  return <span className="stage-label" data-stage-color={stage?.color ?? 'neutral'} title={name}>
     <span className="stage-swatch" aria-hidden="true" />
-    <span className="stage-name">{name}</span>
+    <span className="stage-name">{uiText(name)}</span>
   </span>;
 }
 
@@ -15,11 +15,11 @@ export function StagePalette({ value, onChange }: { value: StageColor | null; on
   return <fieldset className="stage-palette">
     <legend>Цвет метки</legend>
     <div className="stage-palette-list">
-      {([null, ...stageColors] as const).map((color) => (
+      {stagePalette.map((color) => (
         <label key={color ?? 'neutral'} data-stage-color={color ?? 'neutral'}>
           <input type="radio" name="stage-color" checked={value === color} onChange={() => onChange(color)} />
           <span className="stage-swatch" aria-hidden="true" />
-          <span>{color ? stageColorLabels[color] : 'Нейтральный'}</span>
+          <span>{stageColorLabel(color)}</span>
         </label>
       ))}
     </div>

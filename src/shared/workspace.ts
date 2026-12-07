@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { localDate } from './domain';
-import { defaultStageColor, stageColors } from './stages';
+import { defaultStageColor, stageColors, unassignedStageName } from './stages';
 import { socialOptions, socialPlatforms, socialUrl } from './social';
 import { avatarDataPattern, maxAvatarLength } from './avatar';
+import { legacyTagColor } from './tag-colors';
 import type { AppApi, ClientInput, DealInput, NoteInput, Snapshot, Stage, StageInput, TaskInput } from './types';
 
 const idSchema = z.string().uuid();
@@ -38,11 +39,11 @@ const clientSchema = z
     avatar: avatar.optional(),
     tags: z.array(text(60).min(1)).max(30),
     niche: text(240).optional(),
-    tagColors: z.record(text(60).min(1), z.string().regex(/^#[0-9a-f]{6}$/i)).optional(),
+    tagColors: z.record(text(60).min(1), z.enum(stageColors)).optional(),
     work: z
       .object({
         dealId: optionalId,
-        stageId: idSchema,
+        stageId: optionalId,
         startDate: day,
         dueDate: day,
         finishedDate: day,
@@ -60,7 +61,7 @@ const dealSchema = z
     clientId: idSchema,
     title: name,
     amount: moneySchema,
-    stageId: idSchema,
+    stageId: optionalId,
     dueDate: day,
     startDate: day.optional(),
     finishedDate: day.optional(),
@@ -92,6 +93,10 @@ const dates = {
   updatedAt: z.iso.datetime(),
 };
 const stageColor = z.enum(stageColors).nullable();
+const storedTagColors = z.record(z.string(), z.union([
+  z.enum(stageColors),
+  z.string().regex(/^#[0-9a-f]{6}$/i).transform(legacyTagColor),
+])).transform((colors) => Object.fromEntries(Object.entries(colors).flatMap(([tag, color]) => color ? [[tag, color] as const] : [])));
 const stageSchema = z.object({
   id: idSchema,
   name,
@@ -106,7 +111,7 @@ const dataSchema = z.object({
   clients: z.array(clientSchema.omit({ work: true }).extend({
     ...dates, id: idSchema, niche: text(240), socials: socials.default([]), avatar: avatar.default(null),
     primaryDealId: optionalId, archived: z.boolean(),
-    tagColors: z.record(z.string(), z.string().regex(/^#[0-9a-f]{6}$/i)),
+    tagColors: storedTagColors,
   })),
   deals: z.array(dealSchema.extend({
     ...dates, id: idSchema, completedAt: z.iso.datetime().nullable(), startDate: day,
@@ -118,7 +123,7 @@ const dataSchema = z.object({
     id: idSchema, dealId: idSchema, body: text(700), createdAt: dates.createdAt,
   })),
 });
-const backupSchema = z.object({ format: z.literal('hod-crm'), version: z.union([z.literal(1), z.literal(2)]), data: dataSchema });
+const backupSchema = z.object({ format: z.literal('hod-crm'), version: z.union([z.literal(1), z.literal(2), z.literal(3)]), data: dataSchema });
 export const maxBackupBytes = 32 * 1024 * 1024;
 const uuid = () => globalThis.crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -136,7 +141,7 @@ export function newWorkspace(): Snapshot {
 }
 
 export function serializeWorkspace(data: Snapshot) {
-  const raw = JSON.stringify({ format: 'hod-crm', version: 2, data });
+  const raw = JSON.stringify({ format: 'hod-crm', version: 3, data });
   if (new TextEncoder().encode(raw).length > maxBackupBytes)
     throw new Error('Размер базы превышает 32 МБ');
   return raw;
@@ -158,15 +163,14 @@ export function parseWorkspace(raw: string): Snapshot {
     (item.clientId && !clients.has(item.clientId)) ||
     (item.dealId && (!deals.has(item.dealId) || (item.clientId && deals.get(item.dealId)?.clientId !== item.clientId)));
   if (Object.values(data).some((rows) => new Set(rows.map((row) => row.id)).size !== rows.length) ||
-      !data.stages.some((stage) => stage.kind === 'active') ||
       data.stages.filter((stage) => stage.kind === 'won').length !== 1 ||
       data.stages.filter((stage) => stage.kind === 'lost').length !== 1 ||
       data.clients.some((client) => client.primaryDealId && deals.get(client.primaryDealId)?.clientId !== client.id) ||
       data.deals.some((deal) => {
-        const stage = stages.get(deal.stageId);
-        return !clients.has(deal.clientId) || !stage ||
-          (stage.kind === 'won' ? !deal.finishedDate || !deal.completedAt : !!deal.finishedDate || !!deal.completedAt) ||
-          (stage.kind !== 'lost' && deal.lostDate !== null) ||
+        const stage = deal.stageId === null ? undefined : stages.get(deal.stageId);
+        return !clients.has(deal.clientId) || (deal.stageId !== null && !stage) ||
+          (stage?.kind === 'won' ? !deal.finishedDate || !deal.completedAt : !!deal.finishedDate || !!deal.completedAt) ||
+          (stage?.kind !== 'lost' && deal.lostDate !== null) ||
           (deal.advance ?? 0) > (deal.amount ?? 0) ||
           !!(deal.startDate && [deal.dueDate, deal.finishedDate].some((date) => date && date < deal.startDate!));
       }) ||
@@ -204,7 +208,7 @@ function saveDeal(data: Snapshot, raw: DealInput) {
   const input = dealSchema.parse(raw);
   const client = find(data.clients, input.clientId);
   if (client.archived) throw new Error('Сначала верни клиента из архива');
-  const stage = find(data.stages, input.stageId);
+  const stage = input.stageId === null ? null : find(data.stages, input.stageId);
   const old = input.id ? find(data.deals, input.id) : null;
   if (old && old.clientId !== client.id && data.clients.some((record) => record.primaryDealId === old.id))
     throw new Error('Сначала выбери другую основную сделку в карточке первоначального клиента');
@@ -214,9 +218,9 @@ function saveDeal(data: Snapshot, raw: DealInput) {
     throw new Error(input.amount === null ? 'Укажи бюджет, чтобы записать аванс' : 'Аванс не может превышать бюджет');
   if (startDate && input.dueDate && input.dueDate < startDate)
     throw new Error('Дедлайн не может быть раньше даты старта');
-  if (stage.kind !== 'won' && input.finishedDate)
+  if (stage?.kind !== 'won' && input.finishedDate)
     throw new Error('Дата завершения доступна на итоговом этапе «Завершено»');
-  const finishedDate = stage.kind === 'won'
+  const finishedDate = stage?.kind === 'won'
     ? (input.finishedDate === undefined ? old?.finishedDate : input.finishedDate) ?? localDate()
     : null;
   if (startDate && finishedDate && finishedDate < startDate)
@@ -224,9 +228,9 @@ function saveDeal(data: Snapshot, raw: DealInput) {
   const id = old?.id ?? uuid();
   const timestamp = now();
   put(data.deals, {
-    id, clientId: client.id, title: input.title, amount: input.amount, stageId: stage.id,
+    id, clientId: client.id, title: input.title, amount: input.amount, stageId: input.stageId,
     dueDate: input.dueDate, startDate, advance, finishedDate,
-    lostDate: stage.kind === 'lost' ? (old?.stageId === stage.id ? old.lostDate : localDate()) : null,
+    lostDate: stage?.kind === 'lost' ? (old?.stageId === stage.id ? old.lostDate : localDate()) : null,
     completedAt: finishedDate ? (old && old.finishedDate === finishedDate ? old.completedAt : atDay(finishedDate)) : null,
     archived: old?.archived ?? false, createdAt: old?.createdAt ?? timestamp, updatedAt: timestamp,
   });
@@ -235,9 +239,12 @@ function saveDeal(data: Snapshot, raw: DealInput) {
       if (item.dealId === id && item.clientId) item.clientId = client.id;
     }
   }
-  if (!old) addActivity(data, id, `Создана сделка · ${stage.name}`);
-  else if (old.stageId !== stage.id)
-    addActivity(data, id, `${find(data.stages, old.stageId).name} → ${stage.name}`);
+  const stageName = stage?.name ?? unassignedStageName;
+  if (!old) addActivity(data, id, `Создана сделка · ${stageName}`);
+  else if (old.stageId !== input.stageId) {
+    const previousName = old.stageId === null ? unassignedStageName : find(data.stages, old.stageId).name;
+    addActivity(data, id, `${previousName} → ${stageName}`);
+  }
   return id;
 }
 
@@ -318,26 +325,14 @@ function reorderStages(data: Snapshot, raw: string[]) {
   arrange(data, ids.map((id) => find(active, id)));
 }
 
-function deleteStage(data: Snapshot, id: string, replacement: string | null) {
+function deleteStage(data: Snapshot, id: string) {
   const stage = find(data.stages, id);
+  if (stage.kind !== 'active') throw new Error('Итоговые этапы используются в аналитике');
   const remaining = data.stages.filter((candidate) => candidate.kind === 'active' && candidate.id !== id);
-  if (stage.kind !== 'active' || !remaining.length) throw new Error('Нужен хотя бы один рабочий этап и два итоговых');
-  if (replacement === id) throw new Error('Выбери другой этап');
-  const target = replacement ? find(data.stages, replacement) : null;
-  const affected = data.deals.filter((deal) => deal.stageId === id);
-  if (affected.length && !target) throw new Error('Выбери этап для переноса сделок, включая архивные');
-  if (target) {
-    const today = localDate();
-    for (const deal of affected) {
-      if (target.kind === 'won' && deal.startDate && deal.startDate > today)
-        throw new Error('Дата старта в будущем. Выбери рабочий этап для переноса');
-      deal.stageId = target.id;
-      deal.finishedDate = target.kind === 'won' ? today : null;
-      deal.lostDate = target.kind === 'lost' ? today : null;
-      deal.completedAt = deal.finishedDate ? atDay(deal.finishedDate) : null;
-      deal.updatedAt = now();
-      addActivity(data, deal.id, `${stage.name} → ${target.name} · этап удалён`);
-    }
+  for (const deal of data.deals.filter((item) => item.stageId === id)) {
+    deal.stageId = null;
+    deal.updatedAt = now();
+    addActivity(data, deal.id, `${stage.name} → ${unassignedStageName} · этап удалён`);
   }
   arrange(data, remaining);
 }
@@ -369,7 +364,7 @@ export function workspaceCommands(write: Writer) {
       find(data.notes, id);
       data.notes = data.notes.filter((note) => note.id !== id);
     }),
-    moveDeal: run((data, id: string, stageId: string) => {
+    moveDeal: run((data, id: string, stageId: DealInput['stageId']) => {
       const { archived, title, amount, clientId, dueDate, stageId: current } = find(data.deals, id);
       if (archived) throw new Error('Сначала верни сделку из архива');
       if (current !== stageId) saveDeal(data, { id, title, amount, clientId, dueDate, stageId });

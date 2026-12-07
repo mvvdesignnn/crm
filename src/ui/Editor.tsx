@@ -5,9 +5,9 @@ import { Dialog } from '@base-ui/react/dialog';
 import { StagePalette } from './StageLabel';
 import { ClientSocialEditor } from './ClientSocials';
 import { AvatarEditor } from './ClientAvatar';
-import type { StageColor } from '../shared/stages';
+import { stageColorLabel, stagePalette, type StageColor } from '../shared/stages';
 import type { SocialLink } from '../shared/social';
-import { X, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { X, Plus, Trash2 } from 'lucide-react';
 import { useHub, formRecord, type Editor as EditorType } from './hub';
 import { localDate, parseMoney } from '../shared/domain';
 import { uiText } from '../shared/typography';
@@ -22,6 +22,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
   const primaryWork =
     target.kind === 'client' ? data.deals.find((d) => d.id === record?.primaryDealId) : undefined;
   const workRecord = target.kind === 'client' ? primaryWork : record;
+  const defaultStageId = data.stages.find((item) => item.kind === 'active')?.id ?? '';
   const amountText = (value: unknown) =>
     value === null || value === undefined ? '' : String(Number(value) / 100).replace('.', ',');
   const initial = {
@@ -48,7 +49,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
         (target.dealId ? data.deals.find((d) => d.id === target.dealId)?.clientId : '') ??
         '',
     ),
-    stageId: String(workRecord?.stageId ?? target.stageId ?? data.stages.find((s) => s.kind === 'active')?.id ?? ''),
+    stageId: workRecord ? String(workRecord.stageId ?? '') : target.stageId === undefined ? defaultStageId : target.stageId ?? '',
     dueDate: String(workRecord?.dueDate ?? ''),
     description: String(record?.description ?? ''),
     completed: record?.completed ? 'yes' : '',
@@ -99,7 +100,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
       setValues((v) => ({ ...v, [key]: event.target.value })),
   });
   const id = target.id;
-  const colorMap = Object.assign(Object.create(null), JSON.parse(values.tagColors)) as Record<string, string>;
+  const colorMap = Object.assign(Object.create(null), JSON.parse(values.tagColors)) as Record<string, StageColor>;
   const tags = [
     ...new Set(
       values.tags
@@ -108,6 +109,15 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
         .filter(Boolean),
     ),
   ];
+  function chooseTagColor(tag: string, value: string) {
+    const color = stagePalette.find((entry) => entry === value);
+    setValues((previous) => {
+      const colors = Object.assign(Object.create(null), JSON.parse(previous.tagColors)) as Record<string, StageColor>;
+      if (color) colors[tag] = color;
+      else delete colors[tag];
+      return { ...previous, tagColors: JSON.stringify(colors) };
+    });
+  }
   const selectedWork = data.deals.find((d) => d.id === values.workDealId);
   const archivedClient = target.kind === 'client' && !!record?.archived;
   const workDisabled = archivedClient || !!selectedWork?.archived || values.workDealId === 'none';
@@ -127,7 +137,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
     setValues((v) => ({
       ...v,
       workDealId,
-      stageId: deal?.stageId ?? data.stages.find((s) => s.kind === 'active')!.id,
+      stageId: deal ? deal.stageId ?? '' : defaultStageId,
       startDate: deal?.startDate ?? '',
       dueDate: deal?.dueDate ?? '',
       finishedDate: deal?.finishedDate ?? '',
@@ -161,7 +171,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                 ? null
                 : {
                     dealId: values.workDealId === 'new' ? null : values.workDealId,
-                    stageId: values.stageId,
+                    stageId: values.stageId || null,
                     startDate: values.startDate || null,
                     dueDate: values.dueDate || null,
                     finishedDate: values.finishedDate || null,
@@ -179,7 +189,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
           clientId: values.clientId,
           title: values.title,
           amount: parseMoney(values.amount),
-          stageId: values.stageId,
+          stageId: values.stageId || null,
           dueDate: values.dueDate || null,
           startDate: values.startDate || null,
           finishedDate: values.finishedDate || null,
@@ -289,40 +299,16 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                     {tags.map((tag) => (
                       <div className="tag-color-row" key={tag}>
                         <Tag name={tag} color={colorMap[tag]} />
-                        <div className="tag-color-controls">
-                          <label className="color-picker">
-                            <input
-                              type="color"
-                              aria-label={`Цвет тега «${tag}»`}
-                              value={colorMap[tag] ?? '#999999'}
-                              onChange={(event) =>
-                                setValues((v) => ({
-                                  ...v,
-                                  tagColors: JSON.stringify({
-                                    ...JSON.parse(v.tagColors),
-                                    [tag]: event.target.value,
-                                  }),
-                                }))
-                              }
-                            />
-                            <span>Цвет</span>
-                          </label>
-                          <button
-                            type="button"
-                            className="icon-button compact"
-                            aria-label={`Сбросить цвет тега «${tag}»`}
-                            disabled={!colorMap[tag]}
-                            onClick={() =>
-                              setValues((v) => {
-                                const colors = JSON.parse(v.tagColors);
-                                delete colors[tag];
-                                return { ...v, tagColors: JSON.stringify(colors) };
-                              })
-                            }
-                          >
-                            <RotateCcw size={15} />
-                          </button>
-                        </div>
+                        <SelectControl aria-label={uiText(`Цвет тега «${tag}»`)} value={colorMap[tag] ?? ''}
+                          onChange={(event) => chooseTagColor(tag, event.target.value)}>
+                          {stagePalette.map((color) => (
+                            <option key={color ?? 'neutral'} value={color ?? ''}>
+                              <span className="tag-color-option" data-stage-color={color ?? 'neutral'}>
+                                <span className="stage-swatch" aria-hidden="true" /> {stageColorLabel(color)}
+                              </span>
+                            </option>
+                          ))}
+                        </SelectControl>
                       </div>
                     ))}
                   </div>
@@ -367,7 +353,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                       : values.workDealId === 'none'
                         ? 'Выбери существующую сделку или создай рабочую карточку'
                         : values.workDealId === 'new'
-                          ? 'При сохранении появится одна карточка в выбранном этапе сделок'
+                          ? 'При сохранении появится одна карточка сделки'
                           : 'Изменения будут сохранены в выбранной сделке. Новая карточка не создаётся',
                   )}
                 </p>

@@ -1,6 +1,5 @@
 import { useState, type DragEvent } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
-import { SelectControl } from '../components/ui/select';
 import { appApi } from '../platform';
 import { reorderStageIds, stageDragType } from '../shared/stages';
 import { uiText } from '../shared/typography';
@@ -47,7 +46,6 @@ export function StageManager() {
   const { data, edit, execute } = useHub();
   const drag = useStageDrag('y');
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [replacement, setReplacement] = useState('');
   const [busy, setBusy] = useState(false);
 
   return <section className="panel stage-manager" id="deal-stages" aria-labelledby="deal-stages-title">
@@ -83,22 +81,18 @@ export function StageManager() {
             <button className="icon-button compact" aria-label={uiText(`Редактировать «${stage.name}»`)}
               onClick={() => edit({ kind: 'stage', id: stage.id })}><Pencil size={15} /></button>
             {index >= 0 && <button className="icon-button compact" aria-label={uiText(`Удалить «${stage.name}»`)}
-              disabled={drag.ids.length < 2} onClick={() => { setDeleting(stage.id); setReplacement(''); }}>
+              disabled={busy} onClick={() => setDeleting(stage.id)}>
               <Trash2 size={15} />
             </button>}
           </div>
           {deleting === stage.id && <div className="delete-stage">
-            <p>{uiText(affected ? `Куда перенести сделки с этапа «${stage.name}» перед удалением?` : `Удалить этап «${stage.name}»?`)}</p>
-            {affected && <SelectControl aria-label={uiText("Этап для переноса")} value={replacement} onChange={(e) => setReplacement(e.target.value)}>
-              <option value="">Выбери этап</option>
-              {data.stages.filter((entry) => entry.id !== stage.id).map((entry) => <option key={entry.id} value={entry.id}>{uiText(entry.name)}</option>)}
-            </SelectControl>}
+            <p>{uiText(`Удалить этап «${stage.name}»?${affected ? ' Сделки останутся в колонке «Без этапа»' : ''}`)}</p>
             <div>
               <button className="secondary" disabled={busy} onClick={() => setDeleting(null)}>Отмена</button>
-              <button className="primary" disabled={busy || (affected && !replacement)} onClick={async () => {
+              <button className="primary" disabled={busy} onClick={async () => {
                 setBusy(true);
                 try {
-                  if (await execute(appApi.deleteStage(stage.id, replacement || null), affected ? 'Этап удалён, сделки перенесены' : 'Этап удалён'))
+                  if (await execute(appApi.deleteStage(stage.id), 'Этап удалён'))
                     setDeleting(null);
                 } finally { setBusy(false); }
               }}>Удалить этап</button>

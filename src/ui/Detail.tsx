@@ -125,7 +125,7 @@ export function Detail() {
                         {d.archived ? ' · Архив' : ''}
                       </strong>
                       <small>
-                        <StageLabel stage={data.stages.find((s) => s.id === d.stageId)} />
+                        <StageLabel stage={data.stages.find((s) => s.id === d.stageId) ?? null} />
                         {d.id === client.primaryDealId ? ' · Основная' : ''}
                       </small>
                     </span>
@@ -230,11 +230,12 @@ export function Detail() {
                   <SelectControl
                     aria-label="Этап сделки"
                     disabled={!!archived || !!linkedArchived}
-                    value={deal!.stageId}
+                    value={deal!.stageId ?? ''}
                     onChange={(e) =>
-                      void execute(appApi.moveDeal(id, e.target.value), 'Этап сделки изменён')
+                      void execute(appApi.moveDeal(id, e.target.value || null), 'Этап сделки изменён')
                     }
                   >
+                    <option value=""><StageLabel stage={null} /></option>
                     {data.stages.map((s) => (
                       <option key={s.id} value={s.id}>
                         <StageLabel stage={s} />

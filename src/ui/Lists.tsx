@@ -15,7 +15,7 @@ import {
   UserRound,
   GripVertical,
 } from 'lucide-react';
-import { dealDragType, stageDragType } from '../shared/stages';
+import { dealDragType, stageDragType, unassignedStageName } from '../shared/stages';
 import { StageLabel } from './StageLabel';
 import { StageManager, useStageDrag } from './StageManager';
 import { useMediaQuery } from '../motion';
@@ -133,6 +133,8 @@ export function Clients() {
     </>
   );
 }
+const unassignedFilter = 'unassigned';
+
 export function Deals() {
   const { data, edit, select, execute } = useHub();
   const [query, setQuery] = useState('');
@@ -140,11 +142,17 @@ export function Deals() {
   const [archive, setArchive] = useState(false);
   const [client, setClient] = useState('');
   const [selectedStage, setStageFilter] = useState('');
-  const stageFilter = data.stages.some((stage) => stage.id === selectedStage) ? selectedStage : '';
+  const stageFilter = selectedStage === unassignedFilter || data.stages.some((stage) => stage.id === selectedStage) ? selectedStage : '';
   const [taskFilter, setTaskFilter] = useState('');
   const [sort, setSort] = useState('next');
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [manage, setManage] = useState(false);
+  const visibleIds = new Set(visibleDeals(data).map((d) => d.id));
+  const showUnassigned = stageFilter === unassignedFilter || (!stageFilter && data.deals.some(
+    (deal) => deal.stageId === null && visibleIds.has(deal.id) !== archive,
+  ));
+  const displayedStages = data.stages.filter((stage) => !stageFilter || stage.id === stageFilter);
+  const columns = showUnassigned ? [null, ...displayedStages] : displayedStages;
   const board = useRef<HTMLDivElement>(null);
   const boardPan = useRef<{ pointerId: number; x: number; offset: number } | null>(null);
   const [boardEdges, setBoardEdges] = useState({ previous: false, next: false });
@@ -168,7 +176,7 @@ export function Deals() {
       observer.disconnect();
       viewport.removeEventListener('scroll', update);
     };
-  }, [mode, stageFilter, data.stages]);
+  }, [mode, stageFilter, data.stages, showUnassigned]);
 
   const hasBoardNavigation = boardEdges.previous || boardEdges.next;
 
@@ -208,18 +216,17 @@ export function Deals() {
 
   const stageDrag = useStageDrag('x');
   const canReorder = !archive && !stageFilter;
-  const visibleIds = new Set(visibleDeals(data).map((d) => d.id));
   const next = nextTasks(data);
   const activeStageIds = new Set(data.stages.filter((stage) => stage.kind === 'active').map((stage) => stage.id));
-  const create = (stageId?: string) =>
+  const create = (stageId?: string | null) =>
     edit(data.clients.some((client) => !client.archived) ? { kind: 'deal', stageId } : { kind: 'client', stageId });
   const deals = data.deals
     .filter(
       (d) =>
         (archive ? !visibleIds.has(d.id) : visibleIds.has(d.id)) &&
         (!client || d.clientId === client) &&
-        (!stageFilter || d.stageId === stageFilter) &&
-        (!taskFilter || archive || (activeStageIds.has(d.stageId) && nextTaskStatus(next.get(d.id)) === taskFilter)) &&
+        (!stageFilter || (d.stageId ?? unassignedFilter) === stageFilter) &&
+        (!taskFilter || archive || ((d.stageId === null || activeStageIds.has(d.stageId)) && nextTaskStatus(next.get(d.id)) === taskFilter)) &&
         includes(`${d.title} ${clientLabel(data, d.clientId)}`, query),
     )
     .sort((a, b) =>
@@ -265,6 +272,7 @@ export function Deals() {
           onChange={(e) => setStageFilter(e.target.value)}
         >
           <option value="">Все этапы</option>
+          <option value={unassignedFilter}><StageLabel stage={null} /></option>
           {data.stages.map((s) => (
             <option key={s.id} value={s.id}>
               <StageLabel stage={s} />
@@ -322,47 +330,49 @@ export function Deals() {
           <div className="board" ref={board} id="deals-board" tabIndex={0} role="region" aria-label="Этапы воронки"
             onPointerDown={startBoardPan} onPointerMove={moveBoardPan} onPointerUp={endBoardPan}
             onPointerCancel={endBoardPan} onLostPointerCapture={endBoardPan}>
-            {data.stages
-              .filter((s) => !stageFilter || s.id === stageFilter)
-              .map((stage) => {
-                const items = deals.filter((d) => d.stageId === stage.id);
+            {columns.map((stage) => {
+                const stageId = stage?.id ?? null;
+                const columnId = stageId ?? unassignedFilter;
+                const items = deals.filter((d) => d.stageId === stageId);
                 return (
                   <section
-                    key={stage.id}
-                    className={`board-column ${dragOver === stage.id ? 'drag-over' : ''}`}
-                    data-drop={stageDrag.target?.id === stage.id ? stageDrag.target.side : undefined}
+                    key={columnId}
+                    className={`board-column ${dragOver === columnId ? 'drag-over' : ''}`}
+                    data-drop={stageDrag.target?.id === columnId ? stageDrag.target.side : undefined}
                     onDragOver={(e) => {
-                      if (canReorder && e.dataTransfer.types.includes(stageDragType)) return stageDrag.over(e, stage.id);
+                      if (canReorder && stageId && e.dataTransfer.types.includes(stageDragType)) return stageDrag.over(e, stageId);
                       if (archive || !e.dataTransfer.types.includes(dealDragType)) return;
                       e.preventDefault();
                       e.dataTransfer.dropEffect = 'move';
-                      setDragOver(stage.id);
+                      setDragOver(columnId);
                     }}
                     onDragLeave={(e) => {
                       stageDrag.leave(e);
                       if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragOver(null);
                     }}
                     onDrop={(e) => {
-                      if (canReorder && e.dataTransfer.types.includes(stageDragType)) return stageDrag.drop(e, stage.id);
+                      if (canReorder && stageId && e.dataTransfer.types.includes(stageDragType)) return stageDrag.drop(e, stageId);
                       e.preventDefault();
                       setDragOver(null);
                       const dealId = e.dataTransfer.getData(dealDragType);
                       if (!archive && dealId)
                         void execute(
-                          appApi.moveDeal(dealId, stage.id),
+                          appApi.moveDeal(dealId, stageId),
                           'Этап сделки изменён',
                         );
                     }}
                   >
                     <div className="column-heading">
-                      {canReorder && stage.kind === 'active' && <span className="stage-grip" draggable
+                      {canReorder && stage?.kind === 'active' && <span className="stage-grip" draggable
                         title={uiText('Перетащить этап')} onDragStart={(event) => stageDrag.start(event, stage.id)}
                         onDragEnd={stageDrag.end}><GripVertical size={17} /></span>}
-                      <h2><button className="stage-label-button" title={uiText(`Изменить этап «${stage.name}»`)}
-                        onClick={() => edit({ kind: 'stage', id: stage.id })}><StageLabel stage={stage} /></button></h2>
+                      <h2>{stage ? <button className="stage-label-button" title={uiText(`Изменить этап «${stage.name}»`)}
+                        onClick={() => edit({ kind: 'stage', id: stage.id })}><StageLabel stage={stage} /></button>
+                        : <StageLabel stage={null} />}</h2>
                       <span className="count">{items.length}</span>
-                      {!archive && <button className="icon-button compact stage-add" aria-label={`Добавить сделку на этап ${stage.name}`}
-                        onClick={() => create(stage.id)}><Plus size={16} /></button>}
+                      {!archive && <button className="icon-button compact stage-add"
+                        aria-label={uiText(stage ? `Добавить сделку на этап ${stage.name}` : `Добавить сделку · ${unassignedStageName}`)}
+                        onClick={() => create(stageId)}><Plus size={16} /></button>}
                     </div>
                     <div className="column-total">
                       {money(items.reduce((sum, d) => sum + (d.amount ?? 0), 0))}
@@ -402,12 +412,12 @@ export function Deals() {
                   </td>
                   <td>{clientLabel(data, deal.clientId)}</td>
                   <td>{money(deal.amount)}</td>
-                  <td>
+                  <td>{deal.stageId === null ? <StageLabel stage={null} /> : (
                     <button className="stage-label-button" title={uiText('Изменить метку этапа')}
-                      onClick={() => edit({ kind: 'stage', id: deal.stageId })}>
+                      onClick={() => edit({ kind: 'stage', id: deal.stageId! })}>
                       <StageLabel stage={data.stages.find((stage) => stage.id === deal.stageId)} />
                     </button>
-                  </td>
+                  )}</td>
                   <td>{displayDate(deal.dueDate)}</td>
                 </tr>
               ))}

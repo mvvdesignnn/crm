@@ -7,7 +7,7 @@ export type Editor = {
   id?: string;
   clientId?: string;
   dealId?: string;
-  stageId?: string;
+  stageId?: Deal['stageId'];
 } | null;
 export type Hub = {
   data: Snapshot;

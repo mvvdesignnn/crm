@@ -23,6 +23,12 @@ async function addClient(page: Page, name: string, withContacts = false) {
     await expect(editor.locator('.client-avatar img')).toHaveAttribute('src', /^data:image\/webp/);
     await editor.getByRole('button', { name: 'Добавить контакт' }).click();
     await editor.getByLabel('Ссылка или контакт', { exact: true }).fill('@test_studio');
+    await editor.getByLabel('Теги через запятую').fill('Дизайн');
+    await editor.getByRole('combobox', { name: 'Цвет тега «Дизайн»' }).click();
+    await expect(page.getByRole('option')).toHaveCount(7);
+    await page.getByRole('option', { name: 'Фиолетовый', exact: true }).click();
+    await editor.getByLabel('Бюджет, ₽').fill('70000');
+    await editor.getByLabel('Аванс, ₽').fill('70000');
   }
   await editor.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(editor).toBeHidden();
@@ -45,13 +51,18 @@ test('Windows uses its own profile, persists clients and applies the selected th
         await addClient(page, firstClient);
         await nav(page).getByRole('button', { name: 'Клиенты' }).click();
         await expect(page.getByText(firstClient, { exact: true })).toBeVisible();
+        await nav(page).getByRole('button', { name: 'Сделки' }).click();
+        await page.getByRole('button', { name: 'Этапы', exact: true }).click();
+        await page.getByRole('button', { name: 'Удалить «Обращение»', exact: true }).click();
+        await page.getByRole('button', { name: 'Удалить этап', exact: true }).click();
+        await expect(page.locator('#deals-board').getByRole('heading', { name: 'Без этапа' })).toBeVisible();
       } else {
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
         await nav(page).getByRole('button', { name: 'Сделки' }).click();
         await expect(page.locator('.deal-card').filter({ hasText: firstClient })).toHaveCount(1);
         const view = JSON.parse(readFileSync(join(directory, 'workspace.json'), 'utf8'));
         expect(view.data.clients[0].name).toBe(firstClient);
-        expect(view.data.deals[0].clientId).toBe(view.data.clients[0].id);
+        expect(view.data.deals[0]).toMatchObject({ clientId: view.data.clients[0].id, stageId: null });
       }
     } finally { await app.close(); }
   }
@@ -153,6 +164,20 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await page.getByRole('button', { name: 'Таблица', exact: true }).click();
     await expect(page.getByRole('row').filter({ hasText: 'Портфолио мастерской' }).locator('.stage-label'))
       .toHaveAttribute('data-stage-color', 'green');
+    const inquiry = stages.locator('.stage-setting').filter({ hasText: 'Обращение' });
+    await inquiry.getByRole('button', { name: 'Удалить «Обращение»', exact: true }).click();
+    await expect(inquiry.getByText(/Сделки останутся в\s+колонке/)).toBeVisible();
+    await inquiry.getByRole('button', { name: 'Удалить этап', exact: true }).click();
+    await expect(inquiry).toHaveCount(0);
+    await choose(page, 'Фильтр этапов', 'Без этапа');
+    const unassigned = page.getByRole('row').filter({ hasText: 'Сайт и меню кофейни' });
+    await expect(unassigned.locator('.stage-label')).toHaveText('Без этапа');
+    await page.getByRole('button', { name: 'Доска', exact: true }).click();
+    await expect(board.getByRole('heading', { name: 'Без этапа' })).toBeVisible();
+    await board.getByRole('button', { name: /Сайт и меню кофейни/ }).click();
+    await expect(page.getByRole('combobox', { name: 'Этап сделки' })).toContainText('Без этапа');
+    await choose(page, 'Этап сделки', 'Смета');
+    await expect(page.getByText(/Без этапа → Смета/)).toBeVisible();
     await nav(page).getByRole('button', { name: 'Аналитика' }).click();
     await expect(page.getByText('50 %', { exact: true })).toBeVisible();
     const outcome = page.getByRole('button', { name: /Портфолио мастерской/ });
@@ -226,8 +251,10 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await page.reload();
     await addClient(page, firstClient, true);
     await page.reload();
+    await expect(page.getByRole('region', { name: 'Сумма в работе' }).locator('.focus-banner-amount')).toHaveText('0 ₽');
     await nav(page).getByRole('button', { name: 'Клиенты' }).click();
     await expect(page.getByText(firstClient, { exact: true })).toBeVisible();
+    await expect(page.locator('.client-tag').filter({ hasText: 'Дизайн' })).toHaveAttribute('data-stage-color', 'violet');
     await expect(page.getByRole('link', { name: 'Telegram' })).toHaveAttribute('href', 'https://t.me/test_studio');
     await expect(page.locator('.client-avatar img')).toBeVisible();
     await nav(page).getByRole('button', { name: 'Настройки' }).click();

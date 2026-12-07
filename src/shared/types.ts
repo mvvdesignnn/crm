@@ -11,7 +11,7 @@ export type Client = {
   socials: SocialLink[];
   avatar: string | null;
   tags: string[];
-  tagColors: Record<string, string>;
+  tagColors: Record<string, StageColor>;
   niche: string;
   primaryDealId: string | null;
   archived: boolean;
@@ -24,7 +24,7 @@ export type Deal = {
   clientId: string;
   title: string;
   amount: number | null;
-  stageId: string;
+  stageId: string | null;
   dueDate: string | null;
   completedAt: string | null;
   startDate: string | null;
@@ -68,12 +68,12 @@ export type ClientInput = Pick<Client, 'name' | 'type' | 'contact' | 'phone' | '
   niche?: string;
   socials?: SocialLink[];
   avatar?: string | null;
-  tagColors?: Record<string, string>;
+  tagColors?: Client['tagColors'];
   work?: ClientWorkInput | null;
 };
 export type ClientWorkInput = {
   dealId: string | null;
-  stageId: string;
+  stageId: Deal['stageId'];
   startDate: string | null;
   dueDate: string | null;
   finishedDate: string | null;
@@ -109,14 +109,14 @@ export interface AppApi {
   archiveClient(id: string, archived: boolean): Promise<Result<void>>;
   saveDeal(input: DealInput): Promise<Result<string>>;
   archiveDeal(id: string, archived: boolean): Promise<Result<void>>;
-  moveDeal(id: string, stageId: string): Promise<Result<void>>;
+  moveDeal(id: string, stageId: Deal['stageId']): Promise<Result<void>>;
   saveTask(input: TaskInput): Promise<Result<string>>;
   saveNote(input: NoteInput): Promise<Result<string>>;
   deleteTask(id: string): Promise<Result<void>>;
   deleteNote(id: string): Promise<Result<void>>;
   saveStage(input: StageInput): Promise<Result<string>>;
   reorderStages(ids: string[]): Promise<Result<void>>;
-  deleteStage(id: string, replacementId: string | null): Promise<Result<void>>;
+  deleteStage(id: string): Promise<Result<void>>;
   settings(): Promise<Result<Settings>>;
   setTextScale(scale: TextScale): Promise<Result<void>>;
   exportBackup(): Promise<Result<boolean>>;

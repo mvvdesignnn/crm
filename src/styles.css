@@ -1048,9 +1048,6 @@ input[type='checkbox'] {
 .note-card .card-footer {
   width: 100%;
 }
-.client-tag {
-  border: 1px solid transparent;
-}
 .form-section-heading {
   padding-top: 22px;
   margin: 26px 0 20px;
@@ -1072,32 +1069,21 @@ input[type='checkbox'] {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
+  flex-wrap: wrap;
   padding: 10px 0;
   border-bottom: 1px solid var(--line-soft);
 }
 .tag-color-row .tag {
-  max-width: 65%;
+  max-width: 100%;
 }
-.tag-color-controls,
-.color-picker {
-  display: flex;
+.tag-color-option {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 7px;
+  color: var(--stage-color, var(--secondary-ink));
 }
-.color-picker {
-  color: var(--muted);
-  font-size: var(--text-label);
-  cursor: pointer;
-}
-.color-picker input {
-  width: 36px;
-  height: 36px;
-  padding: 4px;
-  border-radius: 8px;
-  cursor: pointer;
-}
+.tag-color-row .select-trigger { min-width: min(154px, 100%); }
 .work-fields .work-date-hint {
   margin-top: -8px;
 }
@@ -1482,11 +1468,6 @@ fieldset {
 .delete-stage p {
   font-size: var(--text-body);
   margin-bottom: 12px;
-}
-.delete-stage .select-trigger {
-  width: 100%;
-  margin-bottom: 12px;
-  font-size: var(--text-body);
 }
 .delete-stage > div {
   display: flex;
@@ -2057,8 +2038,12 @@ fieldset {
 :root[data-theme='dark'] [data-stage-color='orange'] { --stage-color: #ffb78d; }
 :root[data-theme='dark'] [data-stage-color='blue'] { --stage-color: #a9b5ff; }
 :root[data-theme='dark'] [data-stage-color='violet'] { --stage-color: #cfb2ff; }
-.stage-label {
+:is(.stage-label, .client-tag) {
   --stage-base: var(--surface-1);
+  color: var(--stage-color, var(--secondary-ink));
+  background: color-mix(in srgb, var(--stage-color, var(--muted)) 11%, var(--stage-base));
+}
+.stage-label {
   display: inline-flex;
   width: fit-content;
   max-width: 100%;
@@ -2067,8 +2052,6 @@ fieldset {
   gap: 6px;
   border-radius: 8px;
   padding: 3px 8px;
-  color: var(--stage-color, var(--secondary-ink));
-  background: color-mix(in srgb, var(--stage-color, var(--muted)) 11%, var(--stage-base));
   font-size: var(--text-label);
   font-weight: 550;
   line-height: 1.35;

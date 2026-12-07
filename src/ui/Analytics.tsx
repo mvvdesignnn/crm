@@ -74,7 +74,7 @@ export function Analytics() {
           </div>
           <button className="text-button" onClick={() => navigate('deals')}>{uiText('К сделкам')} <ArrowUpRight size={16} /></button>
         </div>
-        <ul className="analytics-stages">
+        {stats.funnel.length ? <ul className="analytics-stages">
           {stats.funnel.map(({ stage, amount, count, noTask }) => <li key={stage.id}>
             <button type="button" className="analytics-stage-row" aria-pressed={activeStage?.stage.id === stage.id}
               onClick={() => setStageId(activeStage?.stage.id === stage.id ? null : stage.id)}>
@@ -85,7 +85,7 @@ export function Analytics() {
               {noTask > 0 && <small>{uiText(`Без задач: ${noTask}`)}</small>}
             </button>
           </li>)}
-        </ul>
+        </ul> : <Empty title="Пока нет рабочих этапов" text={uiText('Добавь этап в разделе «Сделки»')} />}
         {activeStage && <div className="analytics-breakdown">
           <h3>{uiText(activeStage.stage.name)}</h3>
           {activeStage.deals.length ? activeStage.deals.map((deal) => (

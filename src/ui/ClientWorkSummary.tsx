@@ -8,7 +8,7 @@ import { StageLabel } from './StageLabel';
 export function ClientWorkSummary({ client }: { client: Client }) {
   const { data, select, edit } = useHub();
   const work = data.deals.find((deal) => deal.id === client.primaryDealId);
-  const stage = data.stages.find((item) => item.id === work?.stageId);
+  const stage = work ? data.stages.find((item) => item.id === work.stageId) ?? null : undefined;
   return (
     <section className="panel client-work-summary">
       <div className="section-heading">
