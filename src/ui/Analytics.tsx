@@ -23,7 +23,7 @@ export function Analytics() {
   const buckets = resultsView === 'chart' && stats.results.length
     ? outcomeBuckets(stats.results, period === 'all' ? undefined : stats.range) : [];
   const selectedBucket = buckets.find(({ start }) => start === bucketKey);
-  const selectedResults = selectedBucket?.results.filter(({ stage }) => measure === 'count' || stage.kind === 'won') ?? [];
+  const selectedResults = selectedBucket?.results.filter(({ deal }) => measure === 'count' || deal.outcome === 'won') ?? [];
   const activeStage = stats.funnel.find((row) => row.stage.id === stageId);
   const maxCount = Math.max(1, ...stats.funnel.map((row) => row.count));
   const customSelected = typeof period === 'object';
@@ -164,7 +164,7 @@ function ResultList({ results }: { results: DealOutcome[] }) {
           <strong>{uiText(deal.title)}</strong>
           <span className="analytics-result-client">
             <small>{uiText(clientLabel(data, deal.clientId))}</small>
-            <StageLabel stage={stage} />
+            <StageLabel stage={stage} outcome={deal.outcome} />
           </span>
           <small>{date ? displayDate(date) : 'Без даты результата'}</small>
         </span>

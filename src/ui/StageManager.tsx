@@ -80,10 +80,10 @@ export function StageManager() {
             </>}
             <button className="icon-button compact" aria-label={uiText(`Редактировать «${stage.name}»`)}
               onClick={() => edit({ kind: 'stage', id: stage.id })}><Pencil size={15} /></button>
-            {index >= 0 && <button className="icon-button compact" aria-label={uiText(`Удалить «${stage.name}»`)}
+            <button className="icon-button compact" aria-label={uiText(`Удалить «${stage.name}»`)}
               disabled={busy} onClick={() => setDeleting(stage.id)}>
               <Trash2 size={15} />
-            </button>}
+            </button>
           </div>
           {deleting === stage.id && <div className="delete-stage">
             <p>{uiText(`Удалить этап «${stage.name}»?${affected ? ' Сделки останутся в колонке «Без этапа»' : ''}`)}</p>

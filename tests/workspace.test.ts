@@ -57,7 +57,7 @@ describe('CRM workspace', () => {
     const raw = JSON.parse(serializeWorkspace(model.data));
     raw.data.clients = [];
     expect(() => parseWorkspace(JSON.stringify(raw))).toThrow('связи');
-    raw.version = 4;
+    raw.version = 5;
     expect(() => parseWorkspace(JSON.stringify(raw))).toThrow('версию');
   });
 
@@ -67,7 +67,11 @@ describe('CRM workspace', () => {
     const legacy = JSON.parse(serializeWorkspace(model.data));
     legacy.version = 1;
     for (const stage of legacy.data.stages) delete stage.color;
-    for (const deal of legacy.data.deals) delete deal.lostDate;
+    for (const deal of legacy.data.deals) {
+      delete deal.lostDate;
+      delete deal.outcome;
+      delete deal.payments;
+    }
     delete legacy.data.clients[0].avatar;
     delete legacy.data.clients[0].socials;
     expect(parseWorkspace(JSON.stringify(legacy)).clients[0]).toMatchObject({ avatar: null, socials: [] });
@@ -127,6 +131,51 @@ describe('CRM workspace', () => {
     expect(metrics(model.data)).toMatchObject({ activeCount: 3, outstandingAmount: 2500000 });
     await model.commands.moveDeal(unpaid, model.data.stages.find(({ kind }) => kind === 'won')!.id);
     expect(metrics(model.data)).toMatchObject({ activeCount: 2, outstandingAmount: 2000000, wonAmount: 500000 });
+  });
+
+  it('counts multiple dated supplements with the advance and recalculates on edits or deletion', async () => {
+    const model = fixture();
+    const clientId = await model.commands.saveClient({ ...model.client, work: { ...model.client.work, budget: 7000000, advance: 4000000 } });
+    const dealId = model.data.deals[0].id;
+    await model.commands.saveDealPayment(dealId, { amount: 1000000, date: '2026-12-01' });
+    expect(metrics(model.data)).toMatchObject({ activeCount: 1, outstandingAmount: 2000000 });
+    await expect(model.commands.saveDealPayment(dealId, { amount: 2000001, date: '2026-12-02' })).rejects.toThrow('остаток');
+    await model.commands.saveDealPayment(dealId, { amount: 2000000, date: '2026-12-02' });
+    expect(metrics(model.data)).toMatchObject({ activeCount: 1, outstandingAmount: 0 });
+    const [last, first] = parseWorkspace(serializeWorkspace(model.data)).deals[0].payments;
+    expect(first).toMatchObject({ amount: 1000000, date: '2026-12-01' });
+    await expect(model.commands.saveClient({ ...model.client, id: clientId,
+      work: { ...model.client.work, dealId, budget: 6999999, advance: 4000000 } })).rejects.toThrow('доплаты');
+    await model.commands.saveDealPayment(dealId, { ...last, amount: 1500000 });
+    expect(metrics(model.data).outstandingAmount).toBe(500000);
+    await model.commands.deleteDealPayment(dealId, first.id);
+    expect(metrics(model.data).outstandingAmount).toBe(1500000);
+  });
+
+  it('keeps completed and rejected results after deleting every stage', async () => {
+    const model = fixture();
+    const clientId = await model.commands.saveClient(model.client);
+    const dealId = model.data.deals[0].id;
+    const won = model.data.stages.find(({ kind }) => kind === 'won')!;
+    const lost = model.data.stages.find(({ kind }) => kind === 'lost')!;
+    await model.commands.moveDeal(dealId, won.id);
+    const rejectionId = await model.commands.saveDeal({ clientId, title: 'Отказ', stageId: lost.id, amount: 300, dueDate: null });
+    const older = JSON.parse(serializeWorkspace(model.data));
+    older.version = 3;
+    for (const deal of older.data.deals) { delete deal.outcome; delete deal.payments; }
+    expect(crmAnalytics(parseWorkspace(JSON.stringify(older)), 'all')).toMatchObject({ won: 1, lost: 1 });
+
+    for (const stage of model.data.stages) await model.commands.deleteStage(stage.id);
+    const saved = parseWorkspace(serializeWorkspace(model.data));
+    expect(saved.stages).toEqual([]);
+    expect(saved.deals.find(({ id }) => id === dealId)).toMatchObject({ stageId: null, outcome: 'won', finishedDate: localDate() });
+    expect(saved.deals.find(({ id }) => id === rejectionId)).toMatchObject({ stageId: null, outcome: 'lost', lostDate: localDate() });
+    expect(crmAnalytics(saved, 'all')).toMatchObject({ won: 1, lost: 1, wonAmount: 1200000 });
+    expect(metrics(saved)).toMatchObject({ activeCount: 0, outstandingAmount: 0 });
+
+    const next = await model.commands.saveStage({ name: 'Успешно', kind: 'won' });
+    await model.commands.moveDeal(dealId, next);
+    expect(model.data.deals.find(({ id }) => id === dealId)).toMatchObject({ stageId: next, outcome: 'won' });
   });
 
   it('counts outcomes by result date and retains archived results in analytics', async () => {

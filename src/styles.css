@@ -1263,6 +1263,23 @@ fieldset {
   gap: 22px;
   min-width: 0;
 }
+.payment-hint { padding: 0 23px 20px; color: var(--muted); font-size: var(--text-label); }
+.payment-list { margin: 0; padding: 0 23px 12px; list-style: none; }
+.payment-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-block: 4px; min-height: 48px; }
+.payment-list li + li { border-top: 1px solid var(--line); }
+.payment-list strong { font-variant-numeric: tabular-nums; }
+.payment-list time { color: var(--muted); font-size: var(--text-label); margin-right: auto; }
+.payment-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.payment-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+  padding: 0 23px 20px;
+}
+.payment-form .field { min-width: 0; margin-bottom: 0; }
+.payment-form input { min-width: 0; }
+.payment-form .payment-actions { grid-column: 1 / -1; justify-content: flex-end; gap: 8px; }
+.payment-error { grid-column: 1 / -1; color: var(--coral); font-size: var(--text-label); }
 .info-panel {
   padding: 24px;
 }

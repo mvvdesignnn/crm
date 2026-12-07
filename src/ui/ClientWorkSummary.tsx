@@ -1,6 +1,6 @@
 import { ArrowUpRight, Pencil } from 'lucide-react';
 import type { Client } from '../shared/types';
-import { money, displayDate, remainingPayment } from '../shared/domain';
+import { money, displayDate, paymentTotal, remainingPayment } from '../shared/domain';
 import { uiText } from '../shared/typography';
 import { useHub } from './hub';
 import type { ReactNode } from 'react';
@@ -35,7 +35,7 @@ export function ClientWorkSummary({ client }: { client: Client }) {
         )}
       </div>
       <dl className="work-summary-grid">
-        <SummaryItem label="Статус работы" value={<StageLabel stage={stage} />} />
+        <SummaryItem label="Статус работы" value={<StageLabel stage={stage} outcome={work?.outcome} />} />
         <SummaryItem label="Ниша" value={client.niche || 'Не указана'} />
         <SummaryItem label="Старт" value={work?.startDate ? displayDate(work.startDate) : 'Не указан'} />
         <SummaryItem label="Дедлайн" value={work?.dueDate ? displayDate(work.dueDate) : 'Не указан'} />
@@ -56,7 +56,7 @@ export function ClientWorkSummary({ client }: { client: Client }) {
           value={
             !work || work.amount === null
               ? 'Не рассчитан'
-              : money(remainingPayment(work.amount, work.advance))
+              : money(remainingPayment(work.amount, work.advance, paymentTotal(work.payments)))
           }
         />
       </dl>

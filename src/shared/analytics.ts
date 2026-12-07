@@ -3,11 +3,11 @@ import type { Deal, Snapshot, Stage } from './types';
 
 export type DateRange = { startKey: string; endKey: string };
 export type Period = 7 | 30 | 90 | 'all' | DateRange;
-export type DealOutcome = { deal: Deal; stage: Stage; date: string | null };
+export type DealOutcome = { deal: Deal; stage: Stage | null; date: string | null };
 const sum = (deals: Deal[]) => deals.reduce((total, deal) => total + (deal.amount ?? 0), 0);
 
 export function outcomeMetrics(results: DealOutcome[]) {
-  const completed = results.filter(({ stage }) => stage.kind === 'won').map(({ deal }) => deal);
+  const completed = results.filter(({ deal }) => deal.outcome === 'won').map(({ deal }) => deal);
   return { won: completed.length, lost: results.length - completed.length, wonAmount: sum(completed) };
 }
 
@@ -30,10 +30,9 @@ export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {
   });
   let undated = 0;
   const results = data.deals.flatMap((deal) => {
-    if (deal.stageId === null) return [];
-    const stage = stages.get(deal.stageId);
-    if (!stage || stage.kind === 'active') return [];
-    const date = stage.kind === 'won' ? deal.finishedDate : deal.lostDate;
+    if (deal.outcome === null) return [];
+    const stage = stages.get(deal.stageId ?? '') ?? null;
+    const date = deal.outcome === 'won' ? deal.finishedDate : deal.lostDate;
     if (!date) undated++;
     if (period !== 'all' && (!date || date < range.startKey || date > range.endKey)) return [];
     return [{ deal, stage, date }];

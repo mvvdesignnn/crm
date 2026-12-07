@@ -16,8 +16,7 @@ export function Overview() {
   const { data, edit, navigate, select } = useHub();
   const stats = metrics(data);
   const stages = data.stages.filter((stage) => stage.kind === 'active');
-  const stageIds = new Set(stages.map((stage) => stage.id));
-  const deals = visibleDeals(data).filter((deal) => deal.stageId === null || stageIds.has(deal.stageId));
+  const deals = visibleDeals(data).filter((deal) => deal.outcome === null);
   const today = localDate();
   const linked = nextTasks(data);
   const missing = deals.filter((deal) => !linked.has(deal.id));

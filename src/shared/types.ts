@@ -19,18 +19,23 @@ export type Client = {
   updatedAt: string;
 };
 export type Stage = { id: string; name: string; kind: 'active' | 'won' | 'lost'; position: number; color: StageColor | null };
+export type DealResult = Exclude<Stage['kind'], 'active'>;
+export type DealPayment = { id: string; amount: number; date: string };
+export type DealPaymentInput = Omit<DealPayment, 'id'> & { id?: string };
 export type Deal = {
   id: string;
   clientId: string;
   title: string;
   amount: number | null;
   stageId: string | null;
+  outcome: DealResult | null;
   dueDate: string | null;
   completedAt: string | null;
   startDate: string | null;
   finishedDate: string | null;
   lostDate: string | null;
   advance: number | null;
+  payments: DealPayment[];
   archived: boolean;
   createdAt: string;
   updatedAt: string;
@@ -91,7 +96,7 @@ export type TaskInput = Pick<
   'title' | 'description' | 'dueDate' | 'completed' | 'clientId' | 'dealId'
 > & { id?: string };
 export type NoteInput = Pick<Note, 'body' | 'clientId' | 'dealId'> & { id?: string };
-export type StageInput = { id?: string; name: string; color?: StageColor | null };
+export type StageInput = { id?: string; name: string; color?: StageColor | null; kind?: Stage['kind'] };
 export type BackupInfo = { name: string; createdAt: string; size: number };
 export const textScales = [100, 110, 125, 150] as const;
 export type TextScale = (typeof textScales)[number];
@@ -108,6 +113,8 @@ export interface AppApi {
   saveClient(input: ClientInput): Promise<Result<string>>;
   archiveClient(id: string, archived: boolean): Promise<Result<void>>;
   saveDeal(input: DealInput): Promise<Result<string>>;
+  saveDealPayment(dealId: string, input: DealPaymentInput): Promise<Result<void>>;
+  deleteDealPayment(dealId: string, paymentId: string): Promise<Result<void>>;
   archiveDeal(id: string, archived: boolean): Promise<Result<void>>;
   moveDeal(id: string, stageId: Deal['stageId']): Promise<Result<void>>;
   saveTask(input: TaskInput): Promise<Result<string>>;

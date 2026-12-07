@@ -14,6 +14,8 @@ export const stagePalette = [null, ...stageColors] as const;
 export const stageColorLabel = (color: StageColor | null) => color ? stageColorLabels[color] : 'Нейтральный';
 export const defaultStageColor = (kind: Stage['kind']): StageColor | null =>
   kind === 'won' ? 'green' : kind === 'lost' ? 'red' : null;
+export const stageKindLabels: Record<Stage['kind'], string> = { active: 'Рабочий', won: 'Завершено', lost: 'Отказ' };
+export const stageOutcome = (kind: Stage['kind'] | undefined) => kind === 'won' || kind === 'lost' ? kind : null;
 
 export function reorderStageIds(ids: string[], source: string, target: string, side: 'before' | 'after') {
   if (source === target || !ids.includes(source) || !ids.includes(target)) return ids;

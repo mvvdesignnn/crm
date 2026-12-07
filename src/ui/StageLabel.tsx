@@ -1,11 +1,12 @@
-import { stageColorLabel, stagePalette, unassignedStageName, type StageColor } from '../shared/stages';
-import type { Stage } from '../shared/types';
+import { defaultStageColor, stageColorLabel, stageKindLabels, stagePalette, unassignedStageName, type StageColor } from '../shared/stages';
+import type { DealResult, Stage } from '../shared/types';
 import { uiText } from '../shared/typography';
 
-export function StageLabel({ stage }: { stage?: Stage | null }) {
+export function StageLabel({ stage, outcome }: { stage?: Stage | null; outcome?: DealResult | null }) {
   if (stage === undefined) return <span className="muted">{uiText('Не выбран')}</span>;
-  const name = stage?.name ?? unassignedStageName;
-  return <span className="stage-label" data-stage-color={stage?.color ?? 'neutral'} title={name}>
+  const name = stage?.name ?? (outcome ? stageKindLabels[outcome] : unassignedStageName);
+  const color = stage ? stage.color : outcome ? defaultStageColor(outcome) : null;
+  return <span className="stage-label" data-stage-color={color ?? 'neutral'} title={name}>
     <span className="stage-swatch" aria-hidden="true" />
     <span className="stage-name">{uiText(name)}</span>
   </span>;

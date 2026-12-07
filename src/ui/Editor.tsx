@@ -5,13 +5,13 @@ import { Dialog } from '@base-ui/react/dialog';
 import { StagePalette } from './StageLabel';
 import { ClientSocialEditor } from './ClientSocials';
 import { AvatarEditor } from './ClientAvatar';
-import { stageColorLabel, stagePalette, type StageColor } from '../shared/stages';
+import { defaultStageColor, stageColorLabel, stageKindLabels, stagePalette, type StageColor } from '../shared/stages';
 import type { SocialLink } from '../shared/social';
 import { X, Plus, Trash2 } from 'lucide-react';
 import { useHub, formRecord, type Editor as EditorType } from './hub';
-import { localDate, parseMoney } from '../shared/domain';
+import { localDate, parseMoney, paymentTotal } from '../shared/domain';
 import { uiText } from '../shared/typography';
-import type { Result } from '../shared/types';
+import type { Result, Stage } from '../shared/types';
 import { Field } from './fields';
 import { WorkFields, type WorkValues } from './WorkFields';
 import { Tag } from './Tag';
@@ -28,6 +28,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
   const initial = {
     name: String(record?.name ?? stage?.name ?? ''),
     stageColor: (stage?.color ?? null) as StageColor | null,
+    stageKind: stage?.kind ?? 'active',
     type: String(record?.type ?? 'person'),
     contact: String(record?.contact ?? ''),
     phone: String(record?.phone ?? ''),
@@ -119,6 +120,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
     });
   }
   const selectedWork = data.deals.find((d) => d.id === values.workDealId);
+  const savedWork = target.kind === 'client' ? selectedWork : data.deals.find((deal) => target.kind === 'deal' && deal.id === target.id);
   const archivedClient = target.kind === 'client' && !!record?.archived;
   const workDisabled = archivedClient || !!selectedWork?.archived || values.workDealId === 'none';
   const changeWork = (key: keyof WorkValues, value: string) =>
@@ -128,7 +130,8 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
       ...(key === 'stageId'
         ? {
             finishedDate:
-              data.stages.find((s) => s.id === value)?.kind === 'won' ? v.finishedDate || localDate() : '',
+              (value ? data.stages.find((s) => s.id === value)?.kind : savedWork?.outcome) === 'won'
+                ? v.finishedDate || savedWork?.finishedDate || localDate() : '',
           }
         : {}),
     }));
@@ -212,7 +215,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
           clientId: values.clientId || null,
           dealId: values.dealId || null,
         });
-      else result = await appApi.saveStage({ id, name: values.name, color: values.stageColor });
+      else result = await appApi.saveStage({ id, name: values.name, color: values.stageColor, kind: id ? undefined : values.stageKind });
       if (!result.ok) {
         setError(result.error);
         return;
@@ -362,6 +365,8 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                   stages={data.stages}
                   change={changeWork}
                   disabled={workDisabled}
+                  outcomeWithoutStage={savedWork?.outcome}
+                  supplements={savedWork ? paymentTotal(savedWork.payments) : 0}
                 />
               </>
             )}
@@ -410,7 +415,8 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                     {uiText("Основная сделка клиента. Даты и оплата также доступны в карточке клиента")}
                   </p>
                 )}
-                <WorkFields values={values} stages={data.stages} change={changeWork} />
+                <WorkFields values={values} stages={data.stages} change={changeWork} outcomeWithoutStage={savedWork?.outcome}
+                  supplements={savedWork ? paymentTotal(savedWork.payments) : 0} />
               </>
             )}
             {target.kind === 'task' && (
@@ -489,6 +495,17 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
                 <Field label="Название этапа">
                   <input required maxLength={240} {...field('name')} />
                 </Field>
+                {!id && <Field label="Тип этапа">
+                  <SelectControl value={values.stageKind} onChange={(event) => {
+                    const kind = event.target.value as Stage['kind'];
+                    setValues((v) => ({ ...v, stageKind: kind,
+                      stageColor: v.stageColor === defaultStageColor(v.stageKind) ? defaultStageColor(kind) : v.stageColor }));
+                  }}>
+                    <option value="active">Рабочий</option>
+                    <option value="won">{stageKindLabels.won}</option>
+                    <option value="lost">{stageKindLabels.lost}</option>
+                  </SelectControl>
+                </Field>}
                 <StagePalette value={values.stageColor} onChange={(color) => setValues((v) => ({ ...v, stageColor: color }))} />
                 <p className="form-hint">{uiText('Цвет применится к метке этого этапа во всех сделках')}</p>
               </>

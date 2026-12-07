@@ -12,7 +12,8 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useHub, clientLabel, relatedClientId } from './hub';
-import { displayDate, money, remainingPayment } from '../shared/domain';
+import { displayDate, money, paymentTotal, remainingPayment } from '../shared/domain';
+import { stageKindLabels } from '../shared/stages';
 import { uiText } from '../shared/typography';
 import { Empty, PageTitle, TaskRow } from './primitives';
 import { ClientWorkSummary } from './ClientWorkSummary';
@@ -20,6 +21,7 @@ import { Tag } from './Tag';
 import { StageLabel } from './StageLabel';
 import { ClientSocialLinks } from './ClientSocials';
 import { ClientAvatar } from './ClientAvatar';
+import { DealPayments } from './DealPayments';
 export function Detail() {
   const { data, selection, select, edit, execute, navigate } = useHub();
   if (!selection) return null;
@@ -42,6 +44,7 @@ export function Detail() {
   const notes = data.notes.filter((n) => (isClient ? relatedClientId(data, n) === id : n.dealId === id));
   const archived = record.archived;
   const linkedArchived = deal && data.clients.find((c) => c.id === deal.clientId)?.archived;
+  const supplements = deal ? paymentTotal(deal.payments) : 0;
   const links = { clientId: client?.id ?? deal?.clientId, dealId: deal?.id };
   return (
     <>
@@ -97,6 +100,7 @@ export function Detail() {
       {client && <ClientWorkSummary client={client} />}
       <div className="detail-grid">
         <div className="detail-main">
+          {deal && <DealPayments deal={deal} readOnly={archived || !!linkedArchived} />}
           {client && (
             <section className="panel">
               <div className="section-heading">
@@ -125,7 +129,7 @@ export function Detail() {
                         {d.archived ? ' · Архив' : ''}
                       </strong>
                       <small>
-                        <StageLabel stage={data.stages.find((s) => s.id === d.stageId) ?? null} />
+                        <StageLabel stage={data.stages.find((s) => s.id === d.stageId) ?? null} outcome={d.outcome} />
                         {d.id === client.primaryDealId ? ' · Основная' : ''}
                       </small>
                     </span>
@@ -217,12 +221,13 @@ export function Detail() {
               <>
                 <Info label="Бюджет" value={money(deal!.amount)} />
                 <Info label="Аванс" value={deal!.advance === null ? 'Не указан' : money(deal!.advance)} />
+                {supplements > 0 && <Info label="Доплаты" value={money(supplements)} />}
                 <Info
                   label="Остаток оплаты"
                   value={
                     deal!.amount === null
                       ? 'Не рассчитан'
-                      : money(remainingPayment(deal!.amount, deal!.advance))
+                      : money(remainingPayment(deal!.amount, deal!.advance, supplements))
                   }
                 />
                 <label className="field">
@@ -243,6 +248,7 @@ export function Detail() {
                     ))}
                   </SelectControl>
                 </label>
+                {deal!.stageId === null && deal!.outcome && <Info label="Результат" value={stageKindLabels[deal!.outcome]} />}
                 <Info label="Старт" value={deal!.startDate ? displayDate(deal!.startDate) : 'Не указан'} />
                 <Info label="Дедлайн" value={displayDate(deal!.dueDate)} />
                 <Info

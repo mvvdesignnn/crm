@@ -1,5 +1,5 @@
 import { SelectControl } from '../components/ui/select';
-import type { Stage } from '../shared/types';
+import type { DealResult, Stage } from '../shared/types';
 import { money, parseMoney, remainingPayment } from '../shared/domain';
 import { Field } from './fields';
 import { StageLabel } from './StageLabel';
@@ -17,20 +17,24 @@ export function WorkFields({
   stages,
   change,
   disabled = false,
+  outcomeWithoutStage,
+  supplements = 0,
 }: {
   values: WorkValues;
   stages: Stage[];
   change: (key: keyof WorkValues, value: string) => void;
   disabled?: boolean;
+  outcomeWithoutStage?: DealResult | null;
+  supplements?: number;
 }) {
   const field = (key: keyof WorkValues) => ({
     value: values[key],
     onChange: (event: { target: { value: string } }) => change(key, event.target.value),
   });
-  const completed = stages.find((stage) => stage.id === values.stageId)?.kind === 'won';
+  const completed = (values.stageId ? stages.find((stage) => stage.id === values.stageId)?.kind : outcomeWithoutStage) === 'won';
   let balance: number | null = null;
   try {
-    balance = remainingPayment(parseMoney(values.amount), parseMoney(values.advance));
+    balance = remainingPayment(parseMoney(values.amount), parseMoney(values.advance), supplements);
   } catch {
     /* Validate the full amount on save. */
   }
@@ -73,11 +77,11 @@ export function WorkFields({
       <Field label="Остаток оплаты">
         <input
           readOnly
-          value={balance === null ? '' : balance < 0 ? 'Аванс больше бюджета' : money(balance)}
+          value={balance === null ? '' : balance < 0 ? 'Оплата больше бюджета' : money(balance)}
           placeholder="Укажи бюджет"
         />
       </Field>
-      <p className="form-hint work-date-hint">{uiText("Рассчитывается автоматически: бюджет минус аванс")}</p>
+      <p className="form-hint work-date-hint">{uiText('Бюджет за вычетом аванса и доплат')}</p>
     </fieldset>
   );
 }

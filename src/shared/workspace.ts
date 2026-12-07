@@ -1,24 +1,26 @@
 import { z } from 'zod';
-import { localDate } from './domain';
-import { defaultStageColor, stageColors, unassignedStageName } from './stages';
+import { localDate, paymentTotal, remainingPayment } from './domain';
+import { defaultStageColor, stageColors, stageOutcome, unassignedStageName } from './stages';
 import { socialOptions, socialPlatforms, socialUrl } from './social';
 import { avatarDataPattern, maxAvatarLength } from './avatar';
 import { legacyTagColor } from './tag-colors';
-import type { AppApi, ClientInput, DealInput, NoteInput, Snapshot, Stage, StageInput, TaskInput } from './types';
+import type { AppApi, ClientInput, Deal, DealInput, DealPaymentInput, NoteInput, Snapshot, Stage, StageInput, TaskInput } from './types';
 
 const idSchema = z.string().uuid();
 const text = (max: number) => z.string().max(max);
 const name = text(240).refine((value) => value.trim().length > 0, 'Введи название');
 const optionalId = idSchema.nullable();
-const day = z
+const calendarDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(
     (v) => !Number.isNaN(Date.parse(v)) && new Date(`${v}T12:00:00Z`).toISOString().slice(0, 10) === v,
     'Некорректная дата',
-  )
-  .nullable();
-const moneySchema = z.number().int().min(0).max(99999999999999).nullable();
+  );
+const day = calendarDate.nullable();
+const maxMoney = 99999999999999;
+const moneySchema = z.number().int().min(0).max(maxMoney).nullable();
+const paymentSchema = z.object({ id: idSchema, amount: z.number().int().positive().max(maxMoney), date: calendarDate }).strict();
 const avatar = z.string().max(maxAvatarLength).regex(avatarDataPattern, 'Проверь формат аватарки').nullable();
 const socials = z.array(z.object({ platform: z.enum(socialPlatforms), value: text(2048) })).max(4)
   .superRefine((links, context) => {
@@ -93,6 +95,7 @@ const dates = {
   updatedAt: z.iso.datetime(),
 };
 const stageColor = z.enum(stageColors).nullable();
+const stageKind = z.enum(['active', 'won', 'lost']);
 const storedTagColors = z.record(z.string(), z.union([
   z.enum(stageColors),
   z.string().regex(/^#[0-9a-f]{6}$/i).transform(legacyTagColor),
@@ -100,7 +103,7 @@ const storedTagColors = z.record(z.string(), z.union([
 const stageSchema = z.object({
   id: idSchema,
   name,
-  kind: z.enum(['active', 'won', 'lost']),
+  kind: stageKind,
   position: z.number().int().nonnegative(),
   color: stageColor.optional(),
 }).transform(({ color, ...stage }) => ({
@@ -116,14 +119,20 @@ const dataSchema = z.object({
   deals: z.array(dealSchema.extend({
     ...dates, id: idSchema, completedAt: z.iso.datetime().nullable(), startDate: day,
     finishedDate: day, lostDate: day.default(null), advance: moneySchema, archived: z.boolean(),
+    outcome: z.enum(['won', 'lost']).nullable().optional(), payments: z.array(paymentSchema).default([]),
   })),
   tasks: z.array(taskSchema.extend({ ...dates, id: idSchema })),
   notes: z.array(noteSchema.extend({ ...dates, id: idSchema })),
   activities: z.array(z.object({
     id: idSchema, dealId: idSchema, body: text(700), createdAt: dates.createdAt,
   })),
+}).transform(({ deals, ...data }) => {
+  const stages = new Map(data.stages.map((stage) => [stage.id, stage.kind]));
+  return { ...data, deals: deals.map(({ outcome, ...deal }) => ({
+    ...deal, outcome: outcome === undefined ? stageOutcome(stages.get(deal.stageId ?? '')) : outcome,
+  })) };
 });
-const backupSchema = z.object({ format: z.literal('hod-crm'), version: z.union([z.literal(1), z.literal(2), z.literal(3)]), data: dataSchema });
+const backupSchema = z.object({ format: z.literal('hod-crm'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), data: dataSchema });
 export const maxBackupBytes = 32 * 1024 * 1024;
 const uuid = () => globalThis.crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -141,7 +150,7 @@ export function newWorkspace(): Snapshot {
 }
 
 export function serializeWorkspace(data: Snapshot) {
-  const raw = JSON.stringify({ format: 'hod-crm', version: 3, data });
+  const raw = JSON.stringify({ format: 'hod-crm', version: 4, data });
   if (new TextEncoder().encode(raw).length > maxBackupBytes)
     throw new Error('Размер базы превышает 32 МБ');
   return raw;
@@ -163,15 +172,14 @@ export function parseWorkspace(raw: string): Snapshot {
     (item.clientId && !clients.has(item.clientId)) ||
     (item.dealId && (!deals.has(item.dealId) || (item.clientId && deals.get(item.dealId)?.clientId !== item.clientId)));
   if (Object.values(data).some((rows) => new Set(rows.map((row) => row.id)).size !== rows.length) ||
-      data.stages.filter((stage) => stage.kind === 'won').length !== 1 ||
-      data.stages.filter((stage) => stage.kind === 'lost').length !== 1 ||
       data.clients.some((client) => client.primaryDealId && deals.get(client.primaryDealId)?.clientId !== client.id) ||
       data.deals.some((deal) => {
         const stage = deal.stageId === null ? undefined : stages.get(deal.stageId);
-        return !clients.has(deal.clientId) || (deal.stageId !== null && !stage) ||
-          (stage?.kind === 'won' ? !deal.finishedDate || !deal.completedAt : !!deal.finishedDate || !!deal.completedAt) ||
-          (stage?.kind !== 'lost' && deal.lostDate !== null) ||
-          (deal.advance ?? 0) > (deal.amount ?? 0) ||
+        return !clients.has(deal.clientId) || (deal.stageId !== null && (!stage || stageOutcome(stage.kind) !== deal.outcome)) ||
+          (deal.outcome === 'won' ? !deal.finishedDate || !deal.completedAt : !!deal.finishedDate || !!deal.completedAt) ||
+          (deal.outcome !== 'lost' && deal.lostDate !== null) ||
+          (deal.advance ?? 0) + paymentTotal(deal.payments) > (deal.amount ?? 0) ||
+          new Set(deal.payments.map((payment) => payment.id)).size !== deal.payments.length ||
           !!(deal.startDate && [deal.dueDate, deal.finishedDate].some((date) => date && date < deal.startDate!));
       }) ||
       data.tasks.some(badLink) ||
@@ -210,17 +218,21 @@ function saveDeal(data: Snapshot, raw: DealInput) {
   if (client.archived) throw new Error('Сначала верни клиента из архива');
   const stage = input.stageId === null ? null : find(data.stages, input.stageId);
   const old = input.id ? find(data.deals, input.id) : null;
+  const outcome = stage ? stageOutcome(stage.kind) : old?.outcome ?? null;
   if (old && old.clientId !== client.id && data.clients.some((record) => record.primaryDealId === old.id))
     throw new Error('Сначала выбери другую основную сделку в карточке первоначального клиента');
   const startDate = input.startDate === undefined ? old?.startDate ?? null : input.startDate;
   const advance = input.advance === undefined ? old?.advance ?? null : input.advance;
   if ((advance ?? 0) > (input.amount ?? 0))
     throw new Error(input.amount === null ? 'Укажи бюджет, чтобы записать аванс' : 'Аванс не может превышать бюджет');
+  const payments = old?.payments ?? [];
+  if ((advance ?? 0) + paymentTotal(payments) > (input.amount ?? 0))
+    throw new Error('Аванс и доплаты превышают бюджет');
   if (startDate && input.dueDate && input.dueDate < startDate)
     throw new Error('Дедлайн не может быть раньше даты старта');
-  if (stage?.kind !== 'won' && input.finishedDate)
+  if (outcome !== 'won' && input.finishedDate)
     throw new Error('Дата завершения доступна на итоговом этапе «Завершено»');
-  const finishedDate = stage?.kind === 'won'
+  const finishedDate = outcome === 'won'
     ? (input.finishedDate === undefined ? old?.finishedDate : input.finishedDate) ?? localDate()
     : null;
   if (startDate && finishedDate && finishedDate < startDate)
@@ -228,9 +240,9 @@ function saveDeal(data: Snapshot, raw: DealInput) {
   const id = old?.id ?? uuid();
   const timestamp = now();
   put(data.deals, {
-    id, clientId: client.id, title: input.title, amount: input.amount, stageId: input.stageId,
-    dueDate: input.dueDate, startDate, advance, finishedDate,
-    lostDate: stage?.kind === 'lost' ? (old?.stageId === stage.id ? old.lostDate : localDate()) : null,
+    id, clientId: client.id, title: input.title, amount: input.amount, stageId: input.stageId, outcome,
+    dueDate: input.dueDate, startDate, advance, payments, finishedDate,
+    lostDate: outcome === 'lost' ? (old?.outcome === 'lost' ? old.lostDate : localDate()) : null,
     completedAt: finishedDate ? (old && old.finishedDate === finishedDate ? old.completedAt : atDay(finishedDate)) : null,
     archived: old?.archived ?? false, createdAt: old?.createdAt ?? timestamp, updatedAt: timestamp,
   });
@@ -246,6 +258,26 @@ function saveDeal(data: Snapshot, raw: DealInput) {
     addActivity(data, id, `${previousName} → ${stageName}`);
   }
   return id;
+}
+
+function payableDeal(data: Snapshot, dealId: string): Deal {
+  const deal = find(data.deals, dealId);
+  if (deal.archived || find(data.clients, deal.clientId).archived)
+    throw new Error('Сначала верни сделку и её клиента из архива');
+  return deal;
+}
+
+const paymentInputSchema = paymentSchema.extend({ id: idSchema.optional() });
+function saveDealPayment(data: Snapshot, dealId: string, raw: DealPaymentInput) {
+  const deal = payableDeal(data, dealId);
+  const input = paymentInputSchema.parse(raw);
+  const previous = input.id ? find(deal.payments, input.id) : undefined;
+  if (deal.amount === null) throw new Error('Укажи бюджет сделки, чтобы записать доплату');
+  const otherPayments = paymentTotal(deal.payments) - (previous?.amount ?? 0);
+  if (input.amount > (remainingPayment(deal.amount, deal.advance, otherPayments) ?? 0))
+    throw new Error('Доплата не может превышать остаток оплаты');
+  put(deal.payments, { ...input, id: previous?.id ?? uuid() });
+  deal.updatedAt = now();
 }
 
 function saveClient(data: Snapshot, raw: ClientInput) {
@@ -305,7 +337,7 @@ function arrange(data: Snapshot, active: Stage[]) {
 }
 
 function saveStage(data: Snapshot, raw: StageInput) {
-  const input = z.object({ id: idSchema.optional(), name, color: stageColor.optional() }).strict().parse(raw);
+  const input = z.object({ id: idSchema.optional(), name, color: stageColor.optional(), kind: stageKind.optional() }).strict().parse(raw);
   if (input.id) {
     const stage = find(data.stages, input.id);
     stage.name = input.name;
@@ -313,7 +345,10 @@ function saveStage(data: Snapshot, raw: StageInput) {
     return stage.id;
   }
   const id = uuid();
-  arrange(data, [...data.stages.filter((stage) => stage.kind === 'active'), { id, name: input.name, kind: 'active', position: 0, color: input.color ?? null }]);
+  const kind = input.kind ?? 'active';
+  const stage = { id, name: input.name, kind, position: data.stages.length, color: input.color === undefined ? defaultStageColor(kind) : input.color };
+  if (kind === 'active') arrange(data, [...data.stages.filter((entry) => entry.kind === 'active'), stage]);
+  else data.stages.push(stage);
   return id;
 }
 
@@ -327,14 +362,13 @@ function reorderStages(data: Snapshot, raw: string[]) {
 
 function deleteStage(data: Snapshot, id: string) {
   const stage = find(data.stages, id);
-  if (stage.kind !== 'active') throw new Error('Итоговые этапы используются в аналитике');
-  const remaining = data.stages.filter((candidate) => candidate.kind === 'active' && candidate.id !== id);
   for (const deal of data.deals.filter((item) => item.stageId === id)) {
     deal.stageId = null;
     deal.updatedAt = now();
     addActivity(data, deal.id, `${stage.name} → ${unassignedStageName} · этап удалён`);
   }
-  arrange(data, remaining);
+  data.stages = data.stages.filter((candidate) => candidate.id !== id);
+  arrange(data, data.stages.filter((candidate) => candidate.kind === 'active'));
 }
 
 type Writer = <T>(change: (data: Snapshot) => T) => Promise<T>;
@@ -349,6 +383,13 @@ export function workspaceCommands(write: Writer) {
   return {
     saveClient: run(saveClient),
     saveDeal: run(saveDeal),
+    saveDealPayment: run(saveDealPayment),
+    deleteDealPayment: run((data, dealId: string, paymentId: string) => {
+      const deal = payableDeal(data, dealId);
+      find(deal.payments, paymentId);
+      deal.payments = deal.payments.filter((payment) => payment.id !== paymentId);
+      deal.updatedAt = now();
+    }),
     saveTask: run(saveTask),
     saveNote: run(saveNote),
     saveStage: run(saveStage),

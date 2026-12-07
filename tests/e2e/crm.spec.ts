@@ -28,13 +28,13 @@ async function addClient(page: Page, name: string, withContacts = false) {
     await expect(page.getByRole('option')).toHaveCount(7);
     await page.getByRole('option', { name: 'Фиолетовый', exact: true }).click();
     await editor.getByLabel('Бюджет, ₽').fill('70000');
-    await editor.getByLabel('Аванс, ₽').fill('70000');
+    await editor.getByLabel('Аванс, ₽').fill('40000');
   }
   await editor.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(editor).toBeHidden();
 }
 
-test('Windows uses its own profile, persists clients and applies the selected theme', async () => {
+test('Windows persists clients, supplements, removed stages and the selected theme', async ({}, info) => {
   const directory = mkdtempSync(join(tmpdir(), 'crm-test-'));
   const executablePath = process.env.CRM_TEST_EXE ?? (require('electron') as string);
   for (const run of [0, 1]) {
@@ -48,10 +48,18 @@ test('Windows uses its own profile, persists clients and applies the selected th
       await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible();
       if (run === 0) {
         await page.getByRole('button', { name: 'Включить тёмную тему' }).click();
-        await addClient(page, firstClient);
+        await addClient(page, firstClient, true);
         await nav(page).getByRole('button', { name: 'Клиенты' }).click();
         await expect(page.getByText(firstClient, { exact: true })).toBeVisible();
         await nav(page).getByRole('button', { name: 'Сделки' }).click();
+        await page.locator('.deal-card').filter({ hasText: firstClient }).click();
+        const payments = page.getByRole('region', { name: 'Доплаты', exact: true });
+        await payments.getByRole('button', { name: 'Добавить доплату', exact: true }).click();
+        await payments.getByLabel('Сумма доплаты, ₽').fill('30000');
+        await payments.screenshot({ path: info.outputPath('payment-form.png') });
+        await payments.getByRole('button', { name: 'Сохранить доплату', exact: true }).click();
+        await expect(payments.getByRole('listitem')).toHaveCount(1);
+        await page.getByRole('button', { name: 'Назад к списку' }).click();
         await page.getByRole('button', { name: 'Этапы', exact: true }).click();
         await page.getByRole('button', { name: 'Удалить «Обращение»', exact: true }).click();
         await page.getByRole('button', { name: 'Удалить этап', exact: true }).click();
@@ -63,6 +71,7 @@ test('Windows uses its own profile, persists clients and applies the selected th
         const view = JSON.parse(readFileSync(join(directory, 'workspace.json'), 'utf8'));
         expect(view.data.clients[0].name).toBe(firstClient);
         expect(view.data.deals[0]).toMatchObject({ clientId: view.data.clients[0].id, stageId: null });
+        expect(view.data.deals[0].payments).toMatchObject([{ amount: 3000000 }]);
       }
     } finally { await app.close(); }
   }
@@ -240,6 +249,14 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await funnelStage.click();
     await expect(funnelStage).toHaveAttribute('aria-pressed', 'true');
     await expect(funnelStage.locator('..')).toHaveCSS('padding-bottom', '4px');
+    await nav(page).getByRole('button', { name: 'Сделки' }).click();
+    await page.getByRole('button', { name: 'Этапы', exact: true }).click();
+    await page.getByRole('button', { name: 'Удалить «Завершено»', exact: true }).click();
+    await page.getByRole('button', { name: 'Удалить этап', exact: true }).click();
+    await expect(board.getByRole('heading', { name: 'Без этапа' })).toBeVisible();
+    await expect(board.getByRole('button', { name: /Портфолио мастерской/ }).locator('.stage-label')).toHaveText('Завершено');
+    await nav(page).getByRole('button', { name: 'Аналитика' }).click();
+    await expect(page.getByText('50 %', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Выйти из демо' }).click();
     await expect(page.getByText('Открытых задач пока нет')).toBeVisible();
     await nav(page).getByRole('button', { name: 'Аналитика' }).click();
@@ -251,7 +268,20 @@ test('browser supports offline writes, JSON restore, demo isolation and narrow s
     await page.reload();
     await addClient(page, firstClient, true);
     await page.reload();
-    await expect(page.getByRole('region', { name: 'Сумма в работе' }).locator('.focus-banner-amount')).toHaveText('0 ₽');
+    const amountInWork = page.getByRole('region', { name: 'Сумма в работе' }).locator('.focus-banner-amount');
+    await expect(amountInWork).toHaveText('30 000 ₽');
+    await nav(page).getByRole('button', { name: 'Сделки' }).click();
+    await page.locator('.deal-card').filter({ hasText: firstClient }).click();
+    const payments = page.getByRole('region', { name: 'Доплаты', exact: true });
+    for (const amount of ['10000', '20000']) {
+      await payments.getByRole('button', { name: 'Добавить доплату', exact: true }).click();
+      await payments.getByLabel('Сумма доплаты, ₽').fill(amount);
+      await payments.getByRole('button', { name: 'Сохранить доплату', exact: true }).click();
+      await expect(payments.getByRole('form')).toHaveCount(0);
+    }
+    await expect(payments.getByRole('listitem')).toHaveCount(2);
+    await nav(page).getByRole('button', { name: 'Сегодня' }).click();
+    await expect(amountInWork).toHaveText('0 ₽');
     await nav(page).getByRole('button', { name: 'Клиенты' }).click();
     await expect(page.getByText(firstClient, { exact: true })).toBeVisible();
     await expect(page.locator('.client-tag').filter({ hasText: 'Дизайн' })).toHaveAttribute('data-stage-color', 'violet');

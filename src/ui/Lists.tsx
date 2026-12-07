@@ -217,7 +217,6 @@ export function Deals() {
   const stageDrag = useStageDrag('x');
   const canReorder = !archive && !stageFilter;
   const next = nextTasks(data);
-  const activeStageIds = new Set(data.stages.filter((stage) => stage.kind === 'active').map((stage) => stage.id));
   const create = (stageId?: string | null) =>
     edit(data.clients.some((client) => !client.archived) ? { kind: 'deal', stageId } : { kind: 'client', stageId });
   const deals = data.deals
@@ -226,7 +225,7 @@ export function Deals() {
         (archive ? !visibleIds.has(d.id) : visibleIds.has(d.id)) &&
         (!client || d.clientId === client) &&
         (!stageFilter || (d.stageId ?? unassignedFilter) === stageFilter) &&
-        (!taskFilter || archive || ((d.stageId === null || activeStageIds.has(d.stageId)) && nextTaskStatus(next.get(d.id)) === taskFilter)) &&
+        (!taskFilter || archive || (d.outcome === null && nextTaskStatus(next.get(d.id)) === taskFilter)) &&
         includes(`${d.title} ${clientLabel(data, d.clientId)}`, query),
     )
     .sort((a, b) =>
@@ -315,7 +314,10 @@ export function Deals() {
           </button>
         </Segments>
       </div>
-      {mode === 'board' ? (
+      {mode === 'board' ? (columns.length === 0 ? <div className="panel"><Empty
+        title="Пока нет этапов" text={uiText('Добавь этап или создай сделку без этапа')}
+        action="Добавить этап" onAction={() => edit({ kind: 'stage' })} />
+      </div> : (
         <div className="board-frame" data-navigation={hasBoardNavigation || undefined}>
           {hasBoardNavigation && <>
             <button type="button" className="icon-button board-step board-step-previous" aria-label="Предыдущий этап" title="Предыдущий этап"
@@ -389,7 +391,7 @@ export function Deals() {
               })}
           </div>
         </div>
-      ) : (
+      )) : (
         <div className="panel table-wrap">
           <table>
             <thead>
