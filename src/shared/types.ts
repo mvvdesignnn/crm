@@ -46,6 +46,7 @@ export type Task = {
   description: string;
   dueDate: string | null;
   completed: boolean;
+  completedAt: string | null;
   clientId: string | null;
   dealId: string | null;
   createdAt: string;

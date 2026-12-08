@@ -1,4 +1,4 @@
-import { localDate, nextTasks } from './domain';
+import { isVisibleTask, localDate, nextTasks, taskGroup } from './domain';
 import type { Deal, Snapshot, Stage } from './types';
 
 export type DateRange = { startKey: string; endKey: string };
@@ -16,6 +16,28 @@ export function periodRange(period: Period, now = new Date()): DateRange {
   const start = new Date(now);
   if (period !== 'all') start.setDate(start.getDate() - period + 1);
   return { startKey: localDate(start), endKey: localDate(now) };
+}
+
+export function taskAnalytics(data: Snapshot, period: Period, now = new Date()) {
+  const range = periodRange(period, now);
+  const today = localDate(now);
+  const inPeriod = (date: string | null) =>
+    period === 'all' || (date !== null && date >= range.startKey && date <= range.endKey);
+  const counts = () => ({ completed: 0, open: 0, overdue: 0 });
+  const groups = { personal: counts(), work: counts() };
+  let undatedCompletions = 0;
+  for (const task of data.tasks) {
+    const group = groups[taskGroup(task)];
+    if (task.completed) {
+      if (!task.completedAt) undatedCompletions++;
+      const date = task.completedAt ? localDate(new Date(task.completedAt)) : null;
+      if (inPeriod(date)) group.completed++;
+    } else if (isVisibleTask(task, data) && inPeriod(task.dueDate)) {
+      if (task.dueDate && task.dueDate < today) group.overdue++;
+      else group.open++;
+    }
+  }
+  return { groups, undatedCompletions };
 }
 
 export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {

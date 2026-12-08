@@ -10,6 +10,9 @@ export function isVisibleTask(task: Task, data: Snapshot): boolean {
   const clientId = task.clientId ?? deal?.clientId;
   return !deal?.archived && !data.clients.find((c) => c.id === clientId)?.archived;
 }
+export function taskGroup(task: Task): 'personal' | 'work' {
+  return task.dealId || task.clientId ? 'work' : 'personal';
+}
 export function nextTasks(data: Snapshot) {
   const tasks = new Map<string, Task>();
   for (const task of data.tasks) {

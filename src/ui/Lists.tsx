@@ -4,6 +4,7 @@ import { appApi } from '../platform';
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowUpRight,
+  BriefcaseBusiness,
   ChevronLeft,
   ChevronRight,
   Columns3,
@@ -22,7 +23,7 @@ import { useMediaQuery } from '../motion';
 import { ClientSocialLinks } from './ClientSocials';
 import { ClientAvatar } from './ClientAvatar';
 import { useHub, includes, clientLabel, relatedClientId, visibleDeals } from './hub';
-import { displayDate, isVisibleTask, localDate, money, nextTasks, nextTaskStatus } from '../shared/domain';
+import { displayDate, isVisibleTask, localDate, money, nextTasks, nextTaskStatus, taskGroup } from '../shared/domain';
 import { countLabel, uiText } from '../shared/typography';
 import { DealCard, Empty, PageTitle, TaskRow } from './primitives';
 import { Tag } from './Tag';
@@ -460,6 +461,10 @@ export function Tasks() {
       (a, b) =>
         Number(a.completed) - Number(b.completed) || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'),
     );
+  const groups = [
+    { id: 'personal', title: 'Личные', icon: UserRound, tasks: tasks.filter((task) => taskGroup(task) === 'personal') },
+    { id: 'work', title: 'Рабочие', icon: BriefcaseBusiness, tasks: tasks.filter((task) => taskGroup(task) === 'work') },
+  ];
   return (
     <>
       <PageTitle
@@ -486,17 +491,24 @@ export function Tasks() {
         </Segments>
         <LocalSearch value={query} onChange={setQuery} placeholder="Найти задачу…" />
       </div>
-      <div className="panel task-list">
-        {tasks.length ? (
-          tasks.map((task) => <TaskRow key={task.id} task={task} />)
-        ) : (
-          <Empty
-            title="Здесь спокойно"
-            text="Нет задач для выбранного представления"
-            action="Добавить задачу"
-            onAction={() => edit({ kind: 'task' })}
-          />
-        )}
+      <div className="task-columns">
+        {groups.map(({ id, title, icon: Icon, tasks: items }) => (
+          <section className="panel task-column" key={id} aria-labelledby={`tasks-${id}`}>
+            <header className="section-heading">
+              <h2 id={`tasks-${id}`}><Icon size={20} aria-hidden="true" /> {title}</h2>
+              <span className="task-column-count">{countLabel(items.length, ['задача', 'задачи', 'задач'])}</span>
+            </header>
+            {items.length ? (
+              items.map((task) => <TaskRow key={task.id} task={task} />)
+            ) : (
+              <p className="task-column-empty">
+                {uiText(query.trim() || tab !== 'all'
+                  ? 'По выбранным фильтрам задач нет'
+                  : id === 'personal' ? 'Пока нет личных задач' : 'Здесь появятся задачи по сделкам и клиентам')}
+              </p>
+            )}
+          </section>
+        ))}
       </div>
     </>
   );

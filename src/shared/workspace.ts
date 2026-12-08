@@ -121,7 +121,7 @@ const dataSchema = z.object({
     finishedDate: day, lostDate: day.default(null), advance: moneySchema, archived: z.boolean(),
     outcome: z.enum(['won', 'lost']).nullable().optional(), payments: z.array(paymentSchema).default([]),
   })),
-  tasks: z.array(taskSchema.extend({ ...dates, id: idSchema })),
+  tasks: z.array(taskSchema.extend({ ...dates, id: idSchema, completedAt: z.iso.datetime().nullable().default(null) })),
   notes: z.array(noteSchema.extend({ ...dates, id: idSchema })),
   activities: z.array(z.object({
     id: idSchema, dealId: idSchema, body: text(700), createdAt: dates.createdAt,
@@ -132,7 +132,7 @@ const dataSchema = z.object({
     ...deal, outcome: outcome === undefined ? stageOutcome(stages.get(deal.stageId ?? '')) : outcome,
   })) };
 });
-const backupSchema = z.object({ format: z.literal('hod-crm'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), data: dataSchema });
+const backupSchema = z.object({ format: z.literal('hod-crm'), version: z.literal([1, 2, 3, 4, 5]), data: dataSchema });
 export const maxBackupBytes = 32 * 1024 * 1024;
 const uuid = () => globalThis.crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -150,7 +150,7 @@ export function newWorkspace(): Snapshot {
 }
 
 export function serializeWorkspace(data: Snapshot) {
-  const raw = JSON.stringify({ format: 'hod-crm', version: 4, data });
+  const raw = JSON.stringify({ format: 'hod-crm', version: 5, data });
   if (new TextEncoder().encode(raw).length > maxBackupBytes)
     throw new Error('Размер базы превышает 32 МБ');
   return raw;
@@ -182,7 +182,7 @@ export function parseWorkspace(raw: string): Snapshot {
           new Set(deal.payments.map((payment) => payment.id)).size !== deal.payments.length ||
           !!(deal.startDate && [deal.dueDate, deal.finishedDate].some((date) => date && date < deal.startDate!));
       }) ||
-      data.tasks.some(badLink) ||
+      data.tasks.some((task) => badLink(task) || (!task.completed && task.completedAt !== null)) ||
       data.notes.some((note) => (!note.clientId && !note.dealId) || badLink(note)) ||
       data.activities.some((activity) => !deals.has(activity.dealId)))
     throw new Error('В копии нарушены связи между записями или данные сделки');
@@ -314,7 +314,8 @@ function saveTask(data: Snapshot, raw: TaskInput) {
   const old = input.id ? find(data.tasks, input.id) : null;
   const timestamp = now();
   const id = old?.id ?? uuid();
-  put(data.tasks, { ...input, id, createdAt: old?.createdAt ?? timestamp, updatedAt: timestamp });
+  const completedAt = input.completed ? (old?.completed ? old.completedAt : timestamp) : null;
+  put(data.tasks, { ...input, id, completedAt, createdAt: old?.createdAt ?? timestamp, updatedAt: timestamp });
   if (input.completed && !old?.completed && input.dealId)
     addActivity(data, input.dealId, `Задача выполнена · ${input.title}`);
   return id;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, BarChart3, BriefcaseBusiness, ChartColumn, List, ListChecks } from 'lucide-react';
 import { Segments } from '../components/ui/segments';
-import { crmAnalytics, outcomeBuckets, periodRange, type DateRange, type DealOutcome, type Period } from '../shared/analytics';
+import { crmAnalytics, outcomeBuckets, periodRange, taskAnalytics, type DateRange, type DealOutcome, type Period } from '../shared/analytics';
 import { money, displayDate } from '../shared/domain';
 import { countLabel, uiText } from '../shared/typography';
 import { clientLabel, useHub } from './hub';
@@ -13,6 +13,7 @@ const periods = [7, 30, 90, 'all'] as const;
 
 export function Analytics() {
   const { data, select, navigate } = useHub();
+  const [subject, setSubject] = useState<'deals' | 'tasks'>('deals');
   const [period, setPeriod] = useState<Period>(30);
   const [customOpen, setCustomOpen] = useState(false);
   const [stageId, setStageId] = useState<string | null>(null);
@@ -34,12 +35,20 @@ export function Analytics() {
   }
 
   return <>
-    <PageTitle title="Аналитика" />
+    <PageTitle title="Аналитика">
+      <Segments label="Вид аналитики" value={subject}>
+        <button type="button" aria-pressed={subject === 'deals'} className={subject === 'deals' ? 'selected' : ''}
+          onClick={() => setSubject('deals')}>Сделки</button>
+        <button type="button" aria-pressed={subject === 'tasks'} className={subject === 'tasks' ? 'selected' : ''}
+          onClick={() => setSubject('tasks')}>Задачи</button>
+      </Segments>
+    </PageTitle>
     <section className="panel analytics-summary" aria-labelledby="outcome-title">
       <div className="section-heading">
         <div>
-          <h2 id="outcome-title"><BarChart3 size={20} /> {uiText('Результаты за период')}</h2>
-          <p aria-live="polite">{period === 'all' ? 'Все итоговые сделки, включая архивные' : outcomeRange(stats.range.startKey, stats.range.endKey)}</p>
+          <h2 id="outcome-title"><BarChart3 size={20} /> {subject === 'tasks' ? 'Задачи за период' : 'Результаты за период'}</h2>
+          <p aria-live="polite">{period !== 'all' ? outcomeRange(stats.range.startKey, stats.range.endKey)
+            : subject === 'tasks' ? 'Всё время' : 'Все итоговые сделки, включая архивные'}</p>
         </div>
         <Segments label="Период результатов" value={customSelected ? 'custom' : String(period)}>
           {periods.map((item) => <button type="button" key={item} aria-pressed={period === item}
@@ -52,6 +61,7 @@ export function Analytics() {
         </Segments>
       </div>
       {customOpen && <CustomPeriodForm initial={period === 'all' ? periodRange(30) : stats.range} onApply={applyPeriod} />}
+      {subject === 'tasks' ? <TaskReport report={taskAnalytics(data, period)} allTime={period === 'all'} /> : <>
       <dl className="analytics-metrics">
         <div><dt>{uiText('Сумма завершённых сделок')}</dt><dd>{money(stats.wonAmount)}</dd></div>
         <div><dt>Завершено</dt><dd>{stats.won}</dd></div>
@@ -64,8 +74,9 @@ export function Analytics() {
           {uiText(`. Без даты результата: ${stats.undated}, они видны за всё время`)}
         </>}
       </p>
+      </>}
     </section>
-    <div className="analytics-grid">
+    {subject === 'deals' && <div className="analytics-grid">
       <section className="panel analytics-pipeline" aria-labelledby="pipeline-title" data-scroll-enter>
         <div className="section-heading">
           <div>
@@ -121,7 +132,37 @@ export function Analytics() {
             <ResultList results={selectedResults} />
           </div>}
       </section>
+    </div>}
+  </>;
+}
+
+function TaskReport({ report, allTime }: { report: ReturnType<typeof taskAnalytics>; allTime: boolean }) {
+  const { groups: { personal, work }, undatedCompletions } = report;
+  return <>
+    <div className="task-report-scroll">
+      <table className="task-report" aria-label="Статистика личных и рабочих задач">
+        <thead>
+          <tr><th scope="col">Задачи</th><th scope="col">Выполнено</th><th scope="col">Открыто</th><th scope="col">Просрочено</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Личные</th><td>{personal.completed}</td><td>{personal.open}</td><td>{personal.overdue}</td></tr>
+          <tr><th scope="row">Рабочие</th><td>{work.completed}</td><td>{work.open}</td><td>{work.overdue}</td></tr>
+        </tbody>
+        <tfoot>
+          <tr><th scope="row">Всего</th><td>{personal.completed + work.completed}</td>
+            <td>{personal.open + work.open}</td><td>{personal.overdue + work.overdue}</td></tr>
+        </tfoot>
+      </table>
     </div>
+    <p className="analytics-hint">
+      {uiText(allTime
+        ? 'Открытые задачи включают задачи без срока. Просроченные показаны отдельно'
+        : 'Выполненные считаются по дате выполнения, открытые и просроченные — по сроку')}
+      {!allTime && undatedCompletions > 0 && <>
+        <br />
+        {uiText(`Задачи без даты выполнения (${undatedCompletions}) видны в отчёте «Всё время»`)}
+      </>}
+    </p>
   </>;
 }
 

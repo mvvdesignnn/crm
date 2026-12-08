@@ -95,6 +95,8 @@ export function DealCard({ deal, stage, next, archived, onDragEnd }: {
 }
 export function TaskRow({ task }: { task: Task }) {
   const { data, execute, edit, select } = useHub();
+  const dealId = task.dealId;
+  const related = dealId ? dealLabel(data, dealId) : task.clientId ? clientLabel(data, task.clientId) : '';
   const overdue = !task.completed && task.dueDate && task.dueDate < localDate();
   return (
     <div className={`task-row ${task.completed ? 'completed' : ''}`}>
@@ -116,38 +118,24 @@ export function TaskRow({ task }: { task: Task }) {
           )
         }
       >
-        <span className="check-box" aria-hidden="true"><Check size={12} strokeWidth={2.2} /></span>
+        <span className="check-box" aria-hidden="true"><Check size={13} strokeWidth={2.2} /></span>
       </button>
-      <button className="task-text" title={task.title} onClick={() => edit({ kind: 'task', id: task.id })}>
-        <strong>{uiText(task.title)}</strong>
-        <span
-          title={
-            task.dealId
-              ? dealLabel(data, task.dealId)
-              : task.clientId
-                ? clientLabel(data, task.clientId)
-                : 'Личная задача'
-          }
-        >
-          {uiText(
-            task.dealId
-              ? dealLabel(data, task.dealId)
-              : task.clientId
-                ? clientLabel(data, task.clientId)
-                : 'Личная задача',
-          )}
-        </span>
-      </button>
+      <div className="task-main">
+        <button className="task-text" title={task.title} onClick={() => edit({ kind: 'task', id: task.id })}>
+          <strong>{uiText(task.title)}</strong>
+          {related && <span title={related}>{uiText(related)}</span>}
+        </button>
+        {dealId && (
+          <button className="icon-button task-link" aria-label={`Открыть сделку ${related}`}
+            onClick={() => select({ kind: 'deal', id: dealId })}>
+            <ArrowUpRight size={16} />
+          </button>
+        )}
+      </div>
       <span className={`task-date ${overdue ? 'overdue' : ''}`}>
         {overdue && <span>Просрочено</span>}
         <time dateTime={task.dueDate ?? undefined}>{displayDate(task.dueDate)}</time>
       </span>
-      {task.dealId && (
-        <button className="icon-button task-link" aria-label={`Открыть сделку ${dealLabel(data, task.dealId)}`}
-          onClick={() => select({ kind: 'deal', id: task.dealId! })}>
-          <ArrowUpRight size={16} />
-        </button>
-      )}
     </div>
   );
 }

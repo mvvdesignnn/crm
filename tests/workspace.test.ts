@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localDate, metrics, nextTasks } from '../src/shared/domain';
-import { crmAnalytics, outcomeBuckets } from '../src/shared/analytics';
+import { crmAnalytics, outcomeBuckets, taskAnalytics } from '../src/shared/analytics';
 import { isSocialUrl, socialUrl } from '../src/shared/social';
 import { reorderStageIds } from '../src/shared/stages';
 import { newWorkspace, parseWorkspace, serializeWorkspace, workspaceCommands } from '../src/shared/workspace';
@@ -57,8 +57,38 @@ describe('CRM workspace', () => {
     const raw = JSON.parse(serializeWorkspace(model.data));
     raw.data.clients = [];
     expect(() => parseWorkspace(JSON.stringify(raw))).toThrow('связи');
-    raw.version = 5;
+    raw.version = 6;
     expect(() => parseWorkspace(JSON.stringify(raw))).toThrow('версию');
+  });
+
+  it('uses completion dates, keeps them on edit and includes legacy completions only for all time', async () => {
+    const model = fixture();
+    const clientId = await model.commands.saveClient(model.client);
+    const task = { title: 'Проверить хостинг', description: '', clientId, dealId: null, dueDate: '2000-01-01', completed: true };
+    const taskId = await model.commands.saveTask(task);
+    const completedAt = model.data.tasks[0].completedAt!;
+    expect(completedAt).toBeTruthy();
+    const completionDay = localDate(new Date(completedAt));
+    const range = { startKey: completionDay, endKey: completionDay };
+    await model.commands.saveTask({ ...task, id: taskId, title: 'Уточнить статус хостинга' });
+    expect(model.data.tasks[0].completedAt).toBe(completedAt);
+    await model.commands.saveTask({ ...task, title: 'Подписать документы', clientId: null, completed: false });
+    await model.commands.saveTask({ ...task, title: 'Связаться с клиентом', dueDate: '2099-12-31', completed: false });
+    const data = parseWorkspace(serializeWorkspace(model.data));
+    expect(taskAnalytics(data, range).groups.work.completed).toBe(1);
+    expect(taskAnalytics(data, 'all').groups).toEqual({
+      personal: { completed: 0, open: 0, overdue: 1 },
+      work: { completed: 1, open: 1, overdue: 0 },
+    });
+    const legacy = JSON.parse(serializeWorkspace(model.data));
+    legacy.version = 4;
+    delete legacy.data.tasks.find((item: { id: string }) => item.id === taskId).completedAt;
+    const migrated = parseWorkspace(JSON.stringify(legacy));
+    expect(taskAnalytics(migrated, range)).toMatchObject({ groups: { work: { completed: 0 } }, undatedCompletions: 1 });
+    expect(taskAnalytics(migrated, 'all').groups.work.completed).toBe(1);
+    await model.commands.saveTask({ ...task, id: taskId, completed: false });
+    expect(model.data.tasks.find(({ id }) => id === taskId)?.completedAt).toBeNull();
+    expect(taskAnalytics(model.data, range).groups.work.completed).toBe(0);
   });
 
   it('reads legacy copies and keeps stage settings and contacts in new copies', async () => {
