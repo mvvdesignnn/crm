@@ -972,16 +972,16 @@ input[type='checkbox'] {
 }
 .completed .check-box svg { opacity: 1; transform: scale(1); }
 .task-main {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
   flex: 1;
   min-width: 0;
 }
 .task-text {
   padding: 0;
   text-align: left;
-  min-width: 0;
+  max-width: 100%;
 }
 .task-text strong {
   display: block;
@@ -990,16 +990,33 @@ input[type='checkbox'] {
   line-height: 1.35;
   overflow-wrap: break-word;
 }
-.task-text span {
+.task-related {
   display: block;
   color: var(--muted);
   font-size: var(--text-label);
-  margin-top: 2px;
   line-height: 1.35;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.task-text > .task-related { margin-top: 2px; }
+.task-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  text-align: left;
+  transition: color var(--time-ui);
+}
+.task-link .task-related { color: inherit; }
+.task-link svg { flex: none; }
+.task-link:is(:hover, :focus-visible) { color: var(--accent-ink); }
+.task-link:is(:hover, :focus-visible) .task-related { text-decoration: underline; text-underline-offset: 3px; }
 .completed .task-text strong {
   color: var(--muted);
   text-decoration: line-through;
@@ -1849,11 +1866,10 @@ fieldset {
 .note-card { max-width: 100%; }
 .task-row { min-height: 54px; }
 .agenda-group .task-row { min-height: 72px; padding: 12px 4px; gap: 12px; }
-.agenda-group .task-text span { margin-top: 5px; }
+.agenda-group .task-text > .task-related { margin-top: 5px; }
 .agenda-group .task-date { gap: 5px; }
-.task-link { flex: 0 0 40px; }
 .task-text strong { font-size: var(--text-body); font-weight: 560; }
-.task-text > span, .task-date { font-size: var(--text-label); }
+.task-date { font-size: var(--text-label); }
 .task-date > span { font-size: var(--text-caption); }
 .board, .table-wrap { min-width: 0; max-width: 100%; }
 @media (min-width: 651px) and (max-width: 950px) {

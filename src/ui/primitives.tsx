@@ -123,12 +123,13 @@ export function TaskRow({ task }: { task: Task }) {
       <div className="task-main">
         <button className="task-text" title={task.title} onClick={() => edit({ kind: 'task', id: task.id })}>
           <strong>{uiText(task.title)}</strong>
-          {related && <span title={related}>{uiText(related)}</span>}
+          {!dealId && related && <span className="task-related" title={related}>{uiText(related)}</span>}
         </button>
         {dealId && (
-          <button className="icon-button task-link" aria-label={`Открыть сделку ${related}`}
+          <button className="task-link" aria-label={`Открыть сделку ${related}`} title={related}
             onClick={() => select({ kind: 'deal', id: dealId })}>
-            <ArrowUpRight size={16} />
+            <span className="task-related">{uiText(related)}</span>
+            <ArrowUpRight size={14} aria-hidden="true" />
           </button>
         )}
       </div>
