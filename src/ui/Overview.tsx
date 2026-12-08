@@ -84,32 +84,34 @@ export function Overview() {
             </div>
           )}
         </section>
-        <section className="panel funnel-panel">
-          <div className="section-heading">
-            <h2><BriefcaseBusiness size={20} /> Воронка</h2>
-            <button className="text-button" onClick={() => navigate('deals')}>Все сделки <ArrowUpRight size={16} /></button>
-          </div>
-          {funnel.length ? <ul className="daily-funnel">
-            {funnel.map((stage) => (
-              <li key={stage.id}>
-                <StageLabel stage={stage} /><strong>{stage.count}</strong>
-                <div className="funnel-track" aria-hidden="true"><div style={{ width: `${100 * stage.count / max}%` }} /></div>
-              </li>
+        <div className="daily-side">
+          <section className="panel funnel-panel">
+            <div className="section-heading">
+              <h2><BriefcaseBusiness size={20} /> Воронка</h2>
+              <button className="text-button" onClick={() => navigate('deals')}>Все сделки <ArrowUpRight size={16} /></button>
+            </div>
+            {funnel.length ? <ul className="daily-funnel">
+              {funnel.map((stage) => (
+                <li key={stage.id}>
+                  <StageLabel stage={stage} /><strong>{stage.count}</strong>
+                  <div className="funnel-track" aria-hidden="true"><div style={{ width: `${100 * stage.count / max}%` }} /></div>
+                </li>
+              ))}
+            </ul> : <Empty title="Пока нет рабочих этапов" text={uiText('Добавь этап в разделе «Сделки»')} />}
+          </section>
+          {missing.length > 0 && <section className="panel attention-panel" data-scroll-enter>
+            <div className="section-heading"><h2>{uiText("Сделки без задач")} <span className="count">{missing.length}</span></h2></div>
+            {missing.slice(0, 3).map((deal) => (
+              <button className="attention-row" key={deal.id} onClick={() => select({ kind: 'deal', id: deal.id })}>
+                <span><strong>{uiText(deal.title)}</strong><small>{uiText(clientLabel(data, deal.clientId))}</small></span>
+                <ArrowRight size={17} />
+              </button>
             ))}
-          </ul> : <Empty title="Пока нет рабочих этапов" text={uiText('Добавь этап в разделе «Сделки»')} />}
-        </section>
-        {missing.length > 0 && <section className="panel attention-panel" data-scroll-enter>
-          <div className="section-heading"><h2>{uiText("Сделки без задач")} <span className="count">{missing.length}</span></h2></div>
-          {missing.slice(0, 3).map((deal) => (
-            <button className="attention-row" key={deal.id} onClick={() => select({ kind: 'deal', id: deal.id })}>
-              <span><strong>{uiText(deal.title)}</strong><small>{uiText(clientLabel(data, deal.clientId))}</small></span>
-              <ArrowRight size={17} />
-            </button>
-          ))}
-          {missing.length > 3 && <button className="text-button" onClick={() => navigate('deals')}>
-            {countLabel(missing.length, ['сделка без задачи', 'сделки без задач', 'сделок без задач'])} <ArrowDownRight size={16} />
-          </button>}
-        </section>}
+            {missing.length > 3 && <button className="text-button" onClick={() => navigate('deals')}>
+              {countLabel(missing.length, ['сделка без задачи', 'сделки без задач', 'сделок без задач'])} <ArrowDownRight size={16} />
+            </button>}
+          </section>}
+        </div>
       </div>
     </>
   );

@@ -93,7 +93,7 @@ export function DealCard({ deal, stage, next, archived, onDragEnd }: {
     </button>
   );
 }
-export function TaskRow({ task }: { task: Task }) {
+export function TaskRow({ task, showDate = true }: { task: Task; showDate?: boolean }) {
   const { data, execute, edit, select } = useHub();
   const dealId = task.dealId;
   const related = dealId ? dealLabel(data, dealId) : task.clientId ? clientLabel(data, task.clientId) : '';
@@ -133,10 +133,10 @@ export function TaskRow({ task }: { task: Task }) {
           </button>
         )}
       </div>
-      <span className={`task-date ${overdue ? 'overdue' : ''}`}>
+      {(showDate || overdue) && <span className={`task-date ${overdue ? 'overdue' : ''}`}>
         {overdue && <span>Просрочено</span>}
-        <time dateTime={task.dueDate ?? undefined}>{displayDate(task.dueDate)}</time>
-      </span>
+        {showDate && <time dateTime={task.dueDate ?? undefined}>{displayDate(task.dueDate)}</time>}
+      </span>}
     </div>
   );
 }

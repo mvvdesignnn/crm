@@ -27,6 +27,7 @@ import { displayDate, isVisibleTask, localDate, money, nextTasks, nextTaskStatus
 import { countLabel, uiText } from '../shared/typography';
 import { DealCard, Empty, PageTitle, TaskRow } from './primitives';
 import { Tag } from './Tag';
+import { TaskCalendar } from './TaskCalendar';
 
 export function Clients() {
   const { data, edit, select } = useHub();
@@ -441,6 +442,8 @@ export function Deals() {
 }
 export function Tasks() {
   const { data, edit } = useHub();
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+  const [selectedDate, setSelectedDate] = useState(() => localDate());
   const [tab, setTab] = useState('all');
   const [query, setQuery] = useState('');
   const today = localDate();
@@ -471,7 +474,7 @@ export function Tasks() {
 
         title="Задачи"
       >
-        <button className="primary" onClick={() => edit({ kind: 'task' })}>
+        <button className="primary" onClick={() => edit({ kind: 'task', dueDate: view === 'calendar' ? selectedDate : undefined })}>
           <Plus size={17} />
           Новая задача
         </button>
@@ -490,8 +493,16 @@ export function Tasks() {
           ))}
         </Segments>
         <LocalSearch value={query} onChange={setQuery} placeholder="Найти задачу…" />
+        <Segments value={view} label="Вид задач" className="task-view">
+          <button type="button" aria-pressed={view === 'list'} className={view === 'list' ? 'selected' : ''}
+            onClick={() => setView('list')}>Список</button>
+          <button type="button" aria-pressed={view === 'calendar'} className={view === 'calendar' ? 'selected' : ''}
+            onClick={() => setView('calendar')}>Календарь</button>
+        </Segments>
       </div>
-      <div className="task-columns">
+      {view === 'calendar' ? (
+        <TaskCalendar tasks={tasks} selected={selectedDate} today={today} onSelect={setSelectedDate} />
+      ) : <div className="task-columns">
         {groups.map(({ id, title, icon: Icon, tasks: items }) => (
           <section className="panel task-column" key={id} aria-labelledby={`tasks-${id}`}>
             <header className="section-heading">
@@ -509,7 +520,7 @@ export function Tasks() {
             )}
           </section>
         ))}
-      </div>
+      </div>}
     </>
   );
 }

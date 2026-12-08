@@ -51,7 +51,7 @@ export function Editor({ target }: { target: NonNullable<EditorType> }) {
         '',
     ),
     stageId: workRecord ? String(workRecord.stageId ?? '') : target.stageId === undefined ? defaultStageId : target.stageId ?? '',
-    dueDate: String(workRecord?.dueDate ?? ''),
+    dueDate: String(workRecord?.dueDate ?? (!target.id && target.kind === 'task' ? target.dueDate ?? '' : '')),
     description: String(record?.description ?? ''),
     completed: record?.completed ? 'yes' : '',
     dealId: String(record?.dealId ?? target.dealId ?? ''),
