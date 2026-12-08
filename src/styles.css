@@ -2439,6 +2439,59 @@ fieldset {
 .task-chart-selection li + li { border-top: 1px solid var(--line); }
 .task-chart-selection .analytics-task-result { grid-template-columns: minmax(0, 1fr) auto; }
 .task-chart-selection .stage-label { grid-column: auto; }
+.distribution-chart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px 22px;
+  width: 100%;
+  max-width: 620px;
+  margin-inline: auto;
+  padding: 6px 16px 18px;
+}
+.outcome-chart > .distribution-chart { padding-inline: 0; padding-bottom: 0; }
+.distribution-donut {
+  flex: 0 0 min(100%, 154px);
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+}
+.distribution-ring {
+  position: absolute;
+  inset: 0;
+  background: var(--line);
+  mask-image: radial-gradient(circle closest-side, transparent 70%, #000 71% 98.5%, transparent 100%);
+}
+.distribution-ring > span {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(transparent 0turn var(--slice-start), var(--stage-color) var(--slice-start) var(--slice-end), transparent var(--slice-end) 1turn);
+  transition: opacity var(--time-toggle) var(--ease-ui);
+}
+.distribution-ring > span[data-muted] { opacity: .42; }
+.distribution-total { text-align: center; font-variant-numeric: tabular-nums; }
+.distribution-total strong { display: block; font-size: calc(29px * min(var(--text-scale), 1.25)); font-weight: 580; line-height: 1.05; }
+.distribution-total span { font-size: var(--text-caption); color: var(--muted); }
+.distribution-legend { flex: 1 1 220px; min-width: 0; max-width: 360px; display: grid; gap: 4px; }
+.distribution-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content minmax(4ch, max-content);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.distribution-status:is(:hover:not(:disabled), [aria-pressed='true']) { background: var(--action-hover); }
+.distribution-status:disabled { opacity: 1; color: var(--muted); }
+.distribution-status > strong { font-weight: 600; }
+.distribution-share { color: var(--muted); text-align: right; white-space: nowrap; }
 @media (min-width: 1201px) {
   .settings-grid { grid-template-rows: max-content 1fr; }
   .settings-grid .data-panel { grid-column: 2; grid-row: 1 / span 2; }

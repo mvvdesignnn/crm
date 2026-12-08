@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, BarChart3, BriefcaseBusiness, ChartColumn, List, ListChecks } from 'lucide-react';
+import { ArrowUpRight, BarChart3, BriefcaseBusiness, ChartColumn, ChartPie, List, ListChecks } from 'lucide-react';
 import { Segments } from '../components/ui/segments';
 import { crmAnalytics, outcomeBuckets, periodRange, taskAnalytics, type DateRange, type DealOutcome, type Period } from '../shared/analytics';
 import { money, displayDate } from '../shared/domain';
@@ -9,8 +9,10 @@ import { Empty, PageTitle } from './primitives';
 import { StageLabel } from './StageLabel';
 import { OutcomeChart, outcomeRange, type OutcomeMeasure } from './OutcomeChart';
 import { TaskAnalyticsChart, type TaskScope } from './TaskAnalyticsChart';
+import { DistributionChart } from './DistributionChart';
 
 const periods = [7, 30, 90, 'all'] as const;
+type ReportView = 'list' | 'chart' | 'pie';
 
 export function Analytics() {
   const { data, select, navigate } = useHub();
@@ -18,8 +20,8 @@ export function Analytics() {
   const [period, setPeriod] = useState<Period>(30);
   const [customOpen, setCustomOpen] = useState(false);
   const [stageId, setStageId] = useState<string | null>(null);
-  const [resultsView, setResultsView] = useState<'list' | 'chart'>('list');
-  const [taskView, setTaskView] = useState<'list' | 'chart'>('list');
+  const [resultsView, setResultsView] = useState<ReportView>('list');
+  const [taskView, setTaskView] = useState<ReportView>('list');
   const [taskScope, setTaskScope] = useState<TaskScope>('all');
   const [taskBucketKey, setTaskBucketKey] = useState<string | null>(null);
   const [measure, setMeasure] = useState<OutcomeMeasure>('count');
@@ -29,6 +31,8 @@ export function Analytics() {
     ? outcomeBuckets(stats.results, period === 'all' ? undefined : stats.range) : [];
   const selectedBucket = buckets.find(({ start }) => start === bucketKey);
   const selectedResults = selectedBucket?.results.filter(({ deal }) => measure === 'count' || deal.outcome === 'won') ?? [];
+  const selectedOutcome = resultsView === 'pie' && bucketKey
+    ? stats.results.filter(({ deal }) => deal.outcome === bucketKey) : [];
   const activeStage = stats.funnel.find((row) => row.stage.id === stageId);
   const maxCount = Math.max(1, ...stats.funnel.map((row) => row.count));
   const customSelected = typeof period === 'object';
@@ -56,7 +60,8 @@ export function Analytics() {
           <p aria-live="polite">{period !== 'all' ? outcomeRange(stats.range.startKey, stats.range.endKey)
             : subject === 'tasks' ? 'Всё время' : 'Все итоговые сделки, включая архивные'}</p>
         </div>
-        {taskReport && <ReportViewToggle label="Вид аналитики задач" listLabel="Таблица" value={taskView} onChange={setTaskView} />}
+        {taskReport && <ReportViewToggle label="Вид аналитики задач" listLabel="Таблица" value={taskView}
+          onChange={(value) => { setTaskView(value); setTaskBucketKey(null); }} />}
         <Segments label="Период результатов" value={customSelected ? 'custom' : String(period)}>
           {periods.map((item) => <button type="button" key={item} aria-pressed={period === item}
             className={period === item ? 'selected' : ''} onClick={() => { applyPeriod(item); setCustomOpen(false); }}>
@@ -70,7 +75,7 @@ export function Analytics() {
       {customOpen && <CustomPeriodForm initial={period === 'all' ? periodRange(30) : stats.range} onApply={applyPeriod} />}
       {taskReport ? <>
         {taskView === 'list' ? <TaskReport report={taskReport} />
-          : <TaskAnalyticsChart results={taskReport.results} range={period === 'all' ? undefined : stats.range}
+          : <TaskAnalyticsChart results={taskReport.results} range={period === 'all' ? undefined : stats.range} mode={taskView}
               scope={taskScope} onScopeChange={(value) => { setTaskScope(value); setTaskBucketKey(null); }}
               selected={taskBucketKey} onSelect={(key) => setTaskBucketKey(taskBucketKey === key ? null : key)} />}
         <TaskReportHint undatedCompletions={taskReport.undatedCompletions} allTime={period === 'all'} />
@@ -126,31 +131,45 @@ export function Analytics() {
             <h2 id="result-list-title"><ListChecks size={20} /> Результаты сделок</h2>
             <p>{countLabel(stats.results.length, ['итоговая сделка', 'итоговые сделки', 'итоговых сделок'])}</p>
           </div>
-          <ReportViewToggle label="Вид результатов сделок" listLabel="Список" value={resultsView} onChange={setResultsView} />
+          <ReportViewToggle label="Вид результатов сделок" listLabel="Список" value={resultsView}
+            onChange={(value) => { setResultsView(value); setBucketKey(null); }} />
         </div>
         {resultsView === 'chart' && <OutcomeChart buckets={buckets} measure={measure} onMeasureChange={setMeasure}
           selected={selectedResults.length ? bucketKey : null} onSelect={(key) => setBucketKey(bucketKey === key ? null : key)} />}
+        {resultsView === 'pie' && <DistributionChart label="Круговая диаграмма результатов сделок" selected={selectedOutcome.length ? bucketKey : null}
+          segments={[
+            { id: 'won', label: 'Завершено', color: 'green', value: stats.won },
+            { id: 'lost', label: 'Отказы', color: 'red', value: stats.lost },
+          ]} onSelect={(key) => setBucketKey(bucketKey === key ? null : key)} />}
         {stats.results.length === 0 ? <Empty title="Пока нет результатов" text={uiText('Заверши сделку или выбери другой период')} />
           : resultsView === 'list' ? <ResultList results={stats.results} /> : selectedBucket && selectedResults.length > 0 && <div className="outcome-selection">
             <h3>{outcomeRange(selectedBucket.start, selectedBucket.end)}</h3>
             <ResultList results={selectedResults} />
           </div>}
+        {selectedOutcome.length > 0 && <div className="outcome-selection">
+          <h3>{bucketKey === 'won' ? 'Завершённые сделки' : 'Отказы'}</h3>
+          <ResultList results={selectedOutcome} />
+        </div>}
       </section>
     </div>}
   </>;
 }
 
 function ReportViewToggle({ label, listLabel, value, onChange }: {
-  label: string; listLabel: string; value: 'list' | 'chart'; onChange: (value: 'list' | 'chart') => void;
+  label: string; listLabel: string; value: ReportView; onChange: (value: ReportView) => void;
 }) {
   return <Segments label={label} value={value} className="view-toggle">
     <button type="button" title={listLabel} aria-label={listLabel} aria-pressed={value === 'list'}
       className={value === 'list' ? 'selected' : ''} onClick={() => onChange('list')}>
       <List size={17} />
     </button>
-    <button type="button" title="Диаграмма" aria-label="Диаграмма" aria-pressed={value === 'chart'}
+    <button type="button" title="Столбчатая диаграмма" aria-label="Столбчатая диаграмма" aria-pressed={value === 'chart'}
       className={value === 'chart' ? 'selected' : ''} onClick={() => onChange('chart')}>
       <ChartColumn size={17} />
+    </button>
+    <button type="button" title="Круговая диаграмма" aria-label="Круговая диаграмма" aria-pressed={value === 'pie'}
+      className={value === 'pie' ? 'selected' : ''} onClick={() => onChange('pie')}>
+      <ChartPie size={17} />
     </button>
   </Segments>;
 }

@@ -4,6 +4,7 @@ import { displayDate } from '../shared/domain';
 import type { StageColor } from '../shared/stages';
 import { countLabel, uiText } from '../shared/typography';
 import { ChartColumns, ChartLegend, outcomeRange } from './OutcomeChart';
+import { DistributionChart } from './DistributionChart';
 import { useHub } from './hub';
 import { Empty } from './primitives';
 
@@ -19,18 +20,22 @@ const scopes = [
 ] as const;
 export type TaskScope = (typeof scopes)[number]['id'];
 
-export function TaskAnalyticsChart({ results, range, scope, onScopeChange, selected, onSelect }: {
+export function TaskAnalyticsChart({ results, range, scope, onScopeChange, selected, onSelect, mode }: {
   results: TaskResult[];
   range?: DateRange;
   scope: TaskScope;
   onScopeChange: (scope: TaskScope) => void;
   selected: string | null;
   onSelect: (date: string) => void;
+  mode: 'chart' | 'pie';
 }) {
   const { edit } = useHub();
   const scoped = scope === 'all' ? results : results.filter(({ group }) => group === scope);
-  const buckets = scoped.length ? periodBuckets(scoped, range) : [];
-  const selection = buckets.find(({ start, results }) => start === selected && results.length);
+  const buckets = mode === 'chart' && scoped.length ? periodBuckets(scoped, range) : [];
+  const selectedBucket = buckets.find(({ start, results }) => start === selected && results.length);
+  const selectedStatus = mode === 'pie' ? series.find(({ id }) => id === selected) : undefined;
+  const selectedTasks = selectedBucket?.results ?? (selectedStatus ? scoped.filter(({ status }) => status === selectedStatus.id) : []);
+  const selectionTitle = selectedBucket ? outcomeRange(selectedBucket.start, selectedBucket.end, 'Без даты') : selectedStatus?.label;
   const columns = buckets.map(({ start, end, results }) => {
     const counts = { completed: 0, open: 0, overdue: 0 };
     for (const { status } of results) counts[status]++;
@@ -41,21 +46,25 @@ export function TaskAnalyticsChart({ results, range, scope, onScopeChange, selec
     };
   });
   return <>
-    <div className="outcome-chart" role="group" aria-label="Диаграмма задач">
+    <div className="outcome-chart" role={mode === 'chart' ? 'group' : undefined}
+      aria-label={mode === 'chart' ? 'Диаграмма задач' : undefined}>
       <div className="outcome-chart-tools">
         <Segments label="Категория задач на диаграмме" value={scope} className="outcome-measures">
           {scopes.map(({ id, label }) => <button type="button" key={id} aria-pressed={scope === id}
             className={scope === id ? 'selected' : ''} onClick={() => onScopeChange(id)}>{label}</button>)}
         </Segments>
-        <ChartLegend series={series} />
+        {mode === 'chart' && <ChartLegend series={series} />}
       </div>
-      {columns.length ? <ChartColumns columns={columns} selected={selection?.start ?? null} onSelect={onSelect} />
-        : <Empty title="Задач за этот период пока нет" text="Выбери другой период или категорию" />}
+      {!scoped.length ? <Empty title="Задач за этот период пока нет" text="Выбери другой период или категорию" />
+        : mode === 'chart' ? <ChartColumns columns={columns} selected={selectedBucket?.start ?? null} onSelect={onSelect} />
+          : <DistributionChart label="Круговая диаграмма задач"
+              segments={series.map((item) => ({ ...item, value: scoped.filter(({ status }) => status === item.id).length }))}
+              selected={selectedTasks.length ? selected : null} onSelect={onSelect} />}
     </div>
-    {selection && <section className="outcome-selection task-chart-selection" aria-labelledby="selected-task-period">
-      <h3 id="selected-task-period">{outcomeRange(selection.start, selection.end, 'Без даты')} · {countLabel(selection.results.length, ['задача', 'задачи', 'задач'])}</h3>
+    {selectedTasks.length > 0 && <section className="outcome-selection task-chart-selection" aria-labelledby="selected-task-period">
+      <h3 id="selected-task-period">{selectionTitle} · {countLabel(selectedTasks.length, ['задача', 'задачи', 'задач'])}</h3>
       <ul>
-        {selection.results.map(({ task, group, status, date }) => {
+        {selectedTasks.map(({ task, group, status, date }) => {
           const label = series.find((item) => item.id === status)!;
           return <li key={task.id}>
             <button type="button" className="analytics-deal analytics-task-result" onClick={() => edit({ kind: 'task', id: task.id })}>
