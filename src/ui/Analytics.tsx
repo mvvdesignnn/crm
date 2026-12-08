@@ -8,6 +8,7 @@ import { clientLabel, useHub } from './hub';
 import { Empty, PageTitle } from './primitives';
 import { StageLabel } from './StageLabel';
 import { OutcomeChart, outcomeRange, type OutcomeMeasure } from './OutcomeChart';
+import { TaskAnalyticsChart, type TaskScope } from './TaskAnalyticsChart';
 
 const periods = [7, 30, 90, 'all'] as const;
 
@@ -18,6 +19,9 @@ export function Analytics() {
   const [customOpen, setCustomOpen] = useState(false);
   const [stageId, setStageId] = useState<string | null>(null);
   const [resultsView, setResultsView] = useState<'list' | 'chart'>('list');
+  const [taskView, setTaskView] = useState<'list' | 'chart'>('list');
+  const [taskScope, setTaskScope] = useState<TaskScope>('all');
+  const [taskBucketKey, setTaskBucketKey] = useState<string | null>(null);
   const [measure, setMeasure] = useState<OutcomeMeasure>('count');
   const [bucketKey, setBucketKey] = useState<string | null>(null);
   const stats = crmAnalytics(data, period);
@@ -28,10 +32,12 @@ export function Analytics() {
   const activeStage = stats.funnel.find((row) => row.stage.id === stageId);
   const maxCount = Math.max(1, ...stats.funnel.map((row) => row.count));
   const customSelected = typeof period === 'object';
+  const taskReport = subject === 'tasks' ? taskAnalytics(data, period) : null;
 
   function applyPeriod(value: Period) {
     setPeriod(value);
     setBucketKey(null);
+    setTaskBucketKey(null);
   }
 
   return <>
@@ -43,13 +49,14 @@ export function Analytics() {
           onClick={() => setSubject('tasks')}>Задачи</button>
       </Segments>
     </PageTitle>
-    <section className="panel analytics-summary" aria-labelledby="outcome-title">
+    <section className={taskReport ? 'panel analytics-summary analytics-task-summary' : 'panel analytics-summary'} aria-labelledby="outcome-title">
       <div className="section-heading">
         <div>
           <h2 id="outcome-title"><BarChart3 size={20} /> {subject === 'tasks' ? 'Задачи за период' : 'Результаты за период'}</h2>
           <p aria-live="polite">{period !== 'all' ? outcomeRange(stats.range.startKey, stats.range.endKey)
             : subject === 'tasks' ? 'Всё время' : 'Все итоговые сделки, включая архивные'}</p>
         </div>
+        {taskReport && <ReportViewToggle label="Вид аналитики задач" listLabel="Таблица" value={taskView} onChange={setTaskView} />}
         <Segments label="Период результатов" value={customSelected ? 'custom' : String(period)}>
           {periods.map((item) => <button type="button" key={item} aria-pressed={period === item}
             className={period === item ? 'selected' : ''} onClick={() => { applyPeriod(item); setCustomOpen(false); }}>
@@ -61,7 +68,13 @@ export function Analytics() {
         </Segments>
       </div>
       {customOpen && <CustomPeriodForm initial={period === 'all' ? periodRange(30) : stats.range} onApply={applyPeriod} />}
-      {subject === 'tasks' ? <TaskReport report={taskAnalytics(data, period)} allTime={period === 'all'} /> : <>
+      {taskReport ? <>
+        {taskView === 'list' ? <TaskReport report={taskReport} />
+          : <TaskAnalyticsChart results={taskReport.results} range={period === 'all' ? undefined : stats.range}
+              scope={taskScope} onScopeChange={(value) => { setTaskScope(value); setTaskBucketKey(null); }}
+              selected={taskBucketKey} onSelect={(key) => setTaskBucketKey(taskBucketKey === key ? null : key)} />}
+        <TaskReportHint undatedCompletions={taskReport.undatedCompletions} allTime={period === 'all'} />
+      </> : <>
       <dl className="analytics-metrics">
         <div><dt>{uiText('Сумма завершённых сделок')}</dt><dd>{money(stats.wonAmount)}</dd></div>
         <div><dt>Завершено</dt><dd>{stats.won}</dd></div>
@@ -113,16 +126,7 @@ export function Analytics() {
             <h2 id="result-list-title"><ListChecks size={20} /> Результаты сделок</h2>
             <p>{countLabel(stats.results.length, ['итоговая сделка', 'итоговые сделки', 'итоговых сделок'])}</p>
           </div>
-          <Segments label="Вид результатов сделок" value={resultsView} className="view-toggle">
-            <button type="button" title="Список" aria-label="Список" aria-pressed={resultsView === 'list'}
-              className={resultsView === 'list' ? 'selected' : ''} onClick={() => setResultsView('list')}>
-              <List size={17} />
-            </button>
-            <button type="button" title="Диаграмма" aria-label="Диаграмма" aria-pressed={resultsView === 'chart'}
-              className={resultsView === 'chart' ? 'selected' : ''} onClick={() => setResultsView('chart')}>
-              <ChartColumn size={17} />
-            </button>
-          </Segments>
+          <ReportViewToggle label="Вид результатов сделок" listLabel="Список" value={resultsView} onChange={setResultsView} />
         </div>
         {resultsView === 'chart' && <OutcomeChart buckets={buckets} measure={measure} onMeasureChange={setMeasure}
           selected={selectedResults.length ? bucketKey : null} onSelect={(key) => setBucketKey(bucketKey === key ? null : key)} />}
@@ -136,9 +140,24 @@ export function Analytics() {
   </>;
 }
 
-function TaskReport({ report, allTime }: { report: ReturnType<typeof taskAnalytics>; allTime: boolean }) {
-  const { groups: { personal, work }, undatedCompletions } = report;
-  return <>
+function ReportViewToggle({ label, listLabel, value, onChange }: {
+  label: string; listLabel: string; value: 'list' | 'chart'; onChange: (value: 'list' | 'chart') => void;
+}) {
+  return <Segments label={label} value={value} className="view-toggle">
+    <button type="button" title={listLabel} aria-label={listLabel} aria-pressed={value === 'list'}
+      className={value === 'list' ? 'selected' : ''} onClick={() => onChange('list')}>
+      <List size={17} />
+    </button>
+    <button type="button" title="Диаграмма" aria-label="Диаграмма" aria-pressed={value === 'chart'}
+      className={value === 'chart' ? 'selected' : ''} onClick={() => onChange('chart')}>
+      <ChartColumn size={17} />
+    </button>
+  </Segments>;
+}
+
+function TaskReport({ report }: { report: ReturnType<typeof taskAnalytics> }) {
+  const { groups: { personal, work } } = report;
+  return (
     <div className="task-report-scroll">
       <table className="task-report" aria-label="Статистика личных и рабочих задач">
         <thead>
@@ -154,7 +173,11 @@ function TaskReport({ report, allTime }: { report: ReturnType<typeof taskAnalyti
         </tfoot>
       </table>
     </div>
-    <p className="analytics-hint">
+  );
+}
+
+function TaskReportHint({ undatedCompletions, allTime }: { undatedCompletions: number; allTime: boolean }) {
+  return <p className="analytics-hint">
       {uiText(allTime
         ? 'Открытые задачи включают задачи без срока. Просроченные показаны отдельно'
         : 'Выполненные считаются по дате выполнения, открытые и просроченные — по сроку')}
@@ -162,8 +185,7 @@ function TaskReport({ report, allTime }: { report: ReturnType<typeof taskAnalyti
         <br />
         {uiText(`Задачи без даты выполнения (${undatedCompletions}) видны в отчёте «Всё время»`)}
       </>}
-    </p>
-  </>;
+    </p>;
 }
 
 function CustomPeriodForm({ initial, onApply }: { initial: DateRange; onApply: (value: DateRange) => void }) {

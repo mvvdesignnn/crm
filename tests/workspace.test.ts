@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localDate, metrics, nextTasks } from '../src/shared/domain';
-import { crmAnalytics, outcomeBuckets, taskAnalytics } from '../src/shared/analytics';
+import { crmAnalytics, outcomeBuckets, periodBuckets, taskAnalytics } from '../src/shared/analytics';
 import { isSocialUrl, socialUrl } from '../src/shared/social';
 import { reorderStageIds } from '../src/shared/stages';
 import { newWorkspace, parseWorkspace, serializeWorkspace, workspaceCommands } from '../src/shared/workspace';
@@ -85,7 +85,12 @@ describe('CRM workspace', () => {
     delete legacy.data.tasks.find((item: { id: string }) => item.id === taskId).completedAt;
     const migrated = parseWorkspace(JSON.stringify(legacy));
     expect(taskAnalytics(migrated, range)).toMatchObject({ groups: { work: { completed: 0 } }, undatedCompletions: 1 });
-    expect(taskAnalytics(migrated, 'all').groups.work.completed).toBe(1);
+    const allTasks = taskAnalytics(migrated, 'all');
+    expect(allTasks.groups.work.completed).toBe(1);
+    const chart = periodBuckets(allTasks.results);
+    expect(chart[0]).toMatchObject({ start: '2000-01-01', results: [{ group: 'personal', status: 'overdue' }] });
+    expect(chart.at(-2)).toMatchObject({ end: '2099-12-31', results: [{ group: 'work', status: 'open' }] });
+    expect(chart.at(-1)).toMatchObject({ start: '', end: '', results: [{ group: 'work', status: 'completed' }] });
     await model.commands.saveTask({ ...task, id: taskId, completed: false });
     expect(model.data.tasks.find(({ id }) => id === taskId)?.completedAt).toBeNull();
     expect(taskAnalytics(model.data, range).groups.work.completed).toBe(0);

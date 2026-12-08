@@ -1,9 +1,11 @@
 import { isVisibleTask, localDate, nextTasks, taskGroup } from './domain';
-import type { Deal, Snapshot, Stage } from './types';
+import type { Deal, Snapshot, Stage, Task } from './types';
 
 export type DateRange = { startKey: string; endKey: string };
 export type Period = 7 | 30 | 90 | 'all' | DateRange;
 export type DealOutcome = { deal: Deal; stage: Stage | null; date: string | null };
+export type TaskStatus = 'completed' | 'open' | 'overdue';
+export type TaskResult = { task: Task; group: ReturnType<typeof taskGroup>; status: TaskStatus; date: string | null };
 const sum = (deals: Deal[]) => deals.reduce((total, deal) => total + (deal.amount ?? 0), 0);
 
 export function outcomeMetrics(results: DealOutcome[]) {
@@ -25,19 +27,21 @@ export function taskAnalytics(data: Snapshot, period: Period, now = new Date()) 
     period === 'all' || (date !== null && date >= range.startKey && date <= range.endKey);
   const counts = () => ({ completed: 0, open: 0, overdue: 0 });
   const groups = { personal: counts(), work: counts() };
+  const results: TaskResult[] = [];
   let undatedCompletions = 0;
   for (const task of data.tasks) {
-    const group = groups[taskGroup(task)];
-    if (task.completed) {
-      if (!task.completedAt) undatedCompletions++;
-      const date = task.completedAt ? localDate(new Date(task.completedAt)) : null;
-      if (inPeriod(date)) group.completed++;
-    } else if (isVisibleTask(task, data) && inPeriod(task.dueDate)) {
-      if (task.dueDate && task.dueDate < today) group.overdue++;
-      else group.open++;
-    }
+    if (!task.completed && !isVisibleTask(task, data)) continue;
+    const date = task.completed
+      ? task.completedAt && localDate(new Date(task.completedAt))
+      : task.dueDate;
+    if (task.completed && !date) undatedCompletions++;
+    if (!inPeriod(date)) continue;
+    const status = task.completed ? 'completed' : date && date < today ? 'overdue' : 'open';
+    const group = taskGroup(task);
+    groups[group][status]++;
+    results.push({ task, group, status, date });
   }
-  return { groups, undatedCompletions };
+  return { groups, undatedCompletions, results };
 }
 
 export function crmAnalytics(data: Snapshot, period: Period, now = new Date()) {
@@ -72,20 +76,31 @@ const dateKey = (day: number) => new Date(day * millisecondsPerDay).toISOString(
 const dayNumber = (date: string) => Date.parse(date) / millisecondsPerDay;
 
 export function outcomeBuckets(results: DealOutcome[], range?: DateRange) {
-  const dated: { day: number; result: DealOutcome }[] = [];
-  const undated: DealOutcome[] = [];
+  return periodBuckets(results, range);
+}
+
+export function periodBuckets<T extends { date: string | null }>(results: T[], range?: DateRange) {
+  const dated: { day: number; result: T }[] = [];
+  const undated: T[] = [];
+  let earliest = Infinity;
+  let latest = -Infinity;
   for (const result of results) {
-    if (result.date) dated.push({ day: dayNumber(result.date), result });
-    else undated.push(result);
+    if (!result.date) {
+      undated.push(result);
+      continue;
+    }
+    const day = dayNumber(result.date);
+    earliest = Math.min(earliest, day);
+    latest = Math.max(latest, day);
+    dated.push({ day, result });
   }
-  const first = range ? dayNumber(range.startKey) : dated.at(-1)?.day;
-  const last = range ? dayNumber(range.endKey) : dated[0]?.day;
-  const start = first ?? 0;
-  const days = first !== undefined && last !== undefined ? last - first + 1 : 0;
+  const start = range ? dayNumber(range.startKey) : earliest;
+  const end = range ? dayNumber(range.endKey) : latest;
+  const days = Number.isFinite(start) && Number.isFinite(end) ? end - start + 1 : 0;
   const width = Math.max(1, Math.ceil(days / 5));
   const buckets = Array.from({ length: Math.ceil(days / width) }, (_, index) => {
     const from = start + index * width;
-    return { start: dateKey(from), end: dateKey(Math.min(start + days - 1, from + width - 1)), results: [] as DealOutcome[] };
+    return { start: dateKey(from), end: dateKey(Math.min(end, from + width - 1)), results: [] as T[] };
   });
   for (const { day, result } of dated) {
     const index = Math.floor((day - start) / width);

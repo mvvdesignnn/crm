@@ -2319,6 +2319,7 @@ fieldset {
 
 .analytics-summary { margin-bottom: 16px; }
 .analytics-summary .section-heading > div:first-child { flex-basis: 230px; }
+.analytics-task-summary .section-heading > div:first-child { flex-basis: 160px; }
 .analytics-summary .tabs { background: var(--canvas); }
 .analytics-period-form {
   display: grid;
@@ -2397,7 +2398,7 @@ fieldset {
 .analytics-result-client { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .analytics-result-client > small { min-width: 0; }
 .analytics-result-amount { overflow-wrap: break-word; text-align: right; font-variant-numeric: tabular-nums; }
-.analytics-results .view-toggle { background: var(--canvas); }
+:is(.analytics-results, .analytics-summary) .view-toggle { background: var(--canvas); }
 .outcome-chart { padding: 0 16px 16px; }
 .outcome-chart-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 10px; }
 .outcome-measures { background: var(--canvas); flex-wrap: nowrap; }
@@ -2414,7 +2415,7 @@ fieldset {
   padding: 0 2px 6px;
   transition: background-color var(--time-ui) var(--ease-ui);
 }
-.outcome-column:disabled { cursor: default; }
+.outcome-column:disabled { cursor: default; opacity: 1; }
 .outcome-column:hover:not(:disabled), .outcome-column[aria-pressed='true'] { background: var(--action-hover); }
 .outcome-column-plot {
   display: flex;
@@ -2433,6 +2434,11 @@ fieldset {
 .outcome-selection { margin: 0 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .outcome-selection h3 { margin: 0 6px 6px; font-size: var(--text-label); }
 .outcome-selection ul { padding-inline: 0; }
+.task-chart-selection ul { list-style: none; margin: 0; }
+.task-chart-selection li { padding-block: 4px; }
+.task-chart-selection li + li { border-top: 1px solid var(--line); }
+.task-chart-selection .analytics-task-result { grid-template-columns: minmax(0, 1fr) auto; }
+.task-chart-selection .stage-label { grid-column: auto; }
 @media (min-width: 1201px) {
   .settings-grid { grid-template-rows: max-content 1fr; }
   .settings-grid .data-panel { grid-column: 2; grid-row: 1 / span 2; }
